@@ -60,6 +60,15 @@
 
   const fsmBadge = document.getElementById("fsm-badge");
   const errorBanner = document.getElementById("error-banner");
+
+  const sensorStatusBadge = document.getElementById("sensor-status-badge");
+  const sensorLowVoltageAlert = document.getElementById("sensor-low-voltage-alert");
+  const sensorTempValue = document.getElementById("sensor-temp-value");
+  const sensorRhValue = document.getElementById("sensor-rh-value");
+  const sensorLastOkEl = document.getElementById("sensor-last-ok");
+  const sensorCountersEl = document.getElementById("sensor-counters");
+  const sensorIdsEl = document.getElementById("sensor-ids");
+  const sensorVoltageStatusEl = document.getElementById("sensor-voltage-status");
   const staConnectedEl = document.getElementById("sta-connected");
   const staSsidEl = document.getElementById("sta-ssid");
   const staIpEl = document.getElementById("sta-ip");
@@ -212,6 +221,67 @@
   function formatBytes(bytes) {
     const b = Number(bytes) || 0;
     return (b / 1024).toFixed(1) + " КБ (" + b + " Б)";
+  }
+
+  function updateSensorUi(sensor) {
+    if (!sensorStatusBadge || !sensorTempValue || !sensorRhValue) {
+      return;
+    }
+
+    if (!sensor) {
+      sensorStatusBadge.textContent = "Недоступно";
+      sensorStatusBadge.className = "badge badge-neutral";
+      sensorTempValue.textContent = "--.- °C";
+      sensorRhValue.textContent = "--.- %";
+      return;
+    }
+
+    sensorStatusBadge.textContent = sensor.state_label || sensor.state || "Невідомо";
+    if (sensor.state === "ok") {
+      sensorStatusBadge.className = "badge badge-success";
+    } else if (sensor.state === "uninitialized") {
+      sensorStatusBadge.className = "badge badge-neutral";
+    } else {
+      sensorStatusBadge.className = "badge badge-error";
+    }
+
+    if (sensor.valid && Number.isFinite(Number(sensor.temp_c)) && Number.isFinite(Number(sensor.humidity_pct))) {
+      sensorTempValue.textContent = Number(sensor.temp_c).toFixed(1) + " °C";
+      sensorRhValue.textContent = Number(sensor.humidity_pct).toFixed(1) + " %";
+    } else {
+      sensorTempValue.textContent = "--.- °C";
+      sensorRhValue.textContent = "--.- %";
+    }
+
+    if (sensorLowVoltageAlert) {
+      if (sensor.low_voltage) {
+        sensorLowVoltageAlert.classList.remove("hidden");
+      } else {
+        sensorLowVoltageAlert.classList.add("hidden");
+      }
+    }
+
+    if (sensorLastOkEl) {
+      if (sensor.last_ok_local_iso) {
+        sensorLastOkEl.textContent = String(sensor.last_ok_local_iso).replace("T", " ");
+      } else if (Number(sensor.last_ok_uptime_sec) > 0) {
+        sensorLastOkEl.textContent = "uptime " + formatUptime(sensor.last_ok_uptime_sec);
+      } else {
+        sensorLastOkEl.textContent = "—";
+      }
+    }
+
+    if (sensorCountersEl) {
+      sensorCountersEl.textContent = String(sensor.ok_count ?? 0) + " / " + String(sensor.err_count ?? 0);
+    }
+
+    if (sensorIdsEl) {
+      sensorIdsEl.textContent = (sensor.manufacturer_id || "0x0000") + " / " + (sensor.device_id || "0x0000");
+    }
+
+    if (sensorVoltageStatusEl) {
+      sensorVoltageStatusEl.textContent = sensor.low_voltage ? "Низька (< 2.8 В)" : "Норма (> 2.8 В)";
+    }
   }
 
   function updateFsmBadge(state, connected) {
@@ -432,6 +502,7 @@
         }
       }
 
+      updateSensorUi(data.sensor);
       updateDebugClockFromStatus(data.clock);
       updateDebugWeatherSummary(data.weather_summary);
     } catch (err) {

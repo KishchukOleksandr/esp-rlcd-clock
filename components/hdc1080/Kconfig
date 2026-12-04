@@ -1,0 +1,45 @@
+menu "HDC1080 Temperature & Humidity Sensor"
+
+    config HDC1080_I2C_PORT
+        int "I2C port number"
+        range 0 0
+        default 0
+        help
+            I2C master port number on ESP32-C6 (I2C_NUM_0 = 0).
+
+    config HDC1080_I2C_SDA_GPIO
+        int "I2C SDA GPIO number"
+        range 0 30
+        default 6
+        help
+            GPIO pin connected to GY-213V-HDC1080 SDA line (default GPIO6 on ESP32-C6-DEV-KIT-N8).
+
+    config HDC1080_I2C_SCL_GPIO
+        int "I2C SCL GPIO number"
+        range 0 30
+        default 7
+        help
+            GPIO pin connected to GY-213V-HDC1080 SCL line (default GPIO7 on ESP32-C6-DEV-KIT-N8).
+
+    config HDC1080_I2C_FREQ_HZ
+        int "I2C bus clock frequency (Hz)"
+        range 10000 400000
+        default 100000
+        help
+            I2C SCL clock frequency in Hz (HDC1080 datasheet supports 10 kHz to 400 kHz).
+
+    config HDC1080_POLL_INTERVAL_MS
+        int "Measurement polling interval (ms)"
+        range 1000 60000
+        default 5000
+        help
+            Interval between consecutive HDC1080 measurements (>= 1000 ms to avoid self-heating).
+
+    config HDC1080_RECOVERY_INTERVAL_MS
+        int "Re-probe / recovery interval (ms)"
+        range 5000 60000
+        default 15000
+        help
+            Interval between automatic re-detection attempts when sensor is missing or in error state.
+
+endmenu

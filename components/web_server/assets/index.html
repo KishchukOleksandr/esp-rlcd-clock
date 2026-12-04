@@ -18,6 +18,41 @@
   </header>
 
   <main class="container main-grid">
+    <!-- Фактична температура та вологість у приміщенні (005-hdc1080-temp-humidity: FR-007, FR-008, FR-009) -->
+    <section class="card" aria-labelledby="sensor-heading">
+      <div class="card-header">
+        <h2 id="sensor-heading">Клімат у приміщенні (HDC1080)</h2>
+        <span id="sensor-status-badge" class="badge badge-neutral">Ініціалізація…</span>
+      </div>
+
+      <div id="sensor-low-voltage-alert" class="alert alert-warn hidden" role="alert">
+        Попередження: знижена напруга живлення датчика (&lt; 2.8 В). Перевірте живлення модуля GY-213V-HDC1080.
+      </div>
+
+      <div class="sensor-metrics-grid">
+        <div class="sensor-metric-box">
+          <div class="sensor-metric-label">Фактична температура</div>
+          <div id="sensor-temp-value" class="sensor-metric-value">--.- °C</div>
+        </div>
+        <div class="sensor-metric-box">
+          <div class="sensor-metric-label">Фактична вологість</div>
+          <div id="sensor-rh-value" class="sensor-metric-value">--.- %</div>
+        </div>
+      </div>
+
+      <p class="sensor-note">Локальне вимірювання датчиком GY-213V-HDC1080 (відокремлено від зовнішнього онлайн-прогнозу погоди).</p>
+
+      <details class="diagnostics-panel">
+        <summary>Діагностика датчика (GY-213V-HDC1080)</summary>
+        <dl class="kv-list kv-inline">
+          <div><dt>Останнє зчитування:</dt><dd id="sensor-last-ok">—</dd></div>
+          <div><dt>Успішних / помилок:</dt><dd id="sensor-counters">0 / 0</dd></div>
+          <div><dt>ID виробника / моделі:</dt><dd id="sensor-ids">0x0000 / 0x0000</dd></div>
+          <div><dt>Живлення датчика:</dt><dd id="sensor-voltage-status">Норма (&gt; 2.8 В)</dd></div>
+        </dl>
+      </details>
+    </section>
+
     <!-- Поточний стан мережевих інтерфейсів (FR-004, FR-011) -->
     <section class="card" aria-labelledby="status-heading">
       <div class="card-header">

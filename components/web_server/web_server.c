@@ -10,6 +10,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "geo_search.h"
+#include "hdc1080.h"
 #include "weather_time.h"
 #include "wifi_manager.h"
 
@@ -333,6 +334,41 @@ static esp_err_t handle_get_status(httpd_req_t *req)
         } else {
             cJSON_AddNullToObject(w_obj, "current_hour");
         }
+    }
+
+    hdc1080_snapshot_t sens = {0};
+    hdc1080_get_snapshot(&sens);
+    cJSON *sens_obj = cJSON_AddObjectToObject(root, "sensor");
+    if (sens_obj != NULL) {
+        char last_ok_iso[24] = "";
+        if (sens.last_ok_utc_epoch > 0) {
+            weather_time_format_local_iso(sens.last_ok_utc_epoch, eff_off,
+                                          true, 'T', last_ok_iso, sizeof(last_ok_iso));
+        }
+        char manuf_hex[8] = "";
+        char dev_hex[8] = "";
+        snprintf(manuf_hex, sizeof(manuf_hex), "0x%04X", (unsigned)sens.manufacturer_id);
+        snprintf(dev_hex, sizeof(dev_hex), "0x%04X", (unsigned)sens.device_id);
+
+        cJSON_AddStringToObject(sens_obj, "model", "GY-213V-HDC1080");
+        cJSON_AddStringToObject(sens_obj, "state", hdc1080_state_to_str(sens.state));
+        cJSON_AddStringToObject(sens_obj, "state_label", hdc1080_state_to_uk_str(sens.state));
+        cJSON_AddBoolToObject(sens_obj, "valid", sens.valid);
+        if (sens.valid) {
+            cJSON_AddNumberToObject(sens_obj, "temp_c", sens.reading.temp_x10 / 10.0);
+            cJSON_AddNumberToObject(sens_obj, "humidity_pct", sens.reading.humidity_x10 / 10.0);
+        } else {
+            cJSON_AddNullToObject(sens_obj, "temp_c");
+            cJSON_AddNullToObject(sens_obj, "humidity_pct");
+        }
+        cJSON_AddBoolToObject(sens_obj, "low_voltage", sens.low_voltage);
+        cJSON_AddNumberToObject(sens_obj, "last_ok_uptime_sec", (double)sens.last_ok_uptime_sec);
+        cJSON_AddStringToObject(sens_obj, "last_ok_local_iso", last_ok_iso);
+        cJSON_AddNumberToObject(sens_obj, "consecutive_errors", (double)sens.consecutive_errors);
+        cJSON_AddNumberToObject(sens_obj, "ok_count", (double)sens.ok_count);
+        cJSON_AddNumberToObject(sens_obj, "err_count", (double)sens.err_count);
+        cJSON_AddStringToObject(sens_obj, "manufacturer_id", manuf_hex);
+        cJSON_AddStringToObject(sens_obj, "device_id", dev_hex);
     }
 
     location_config_t loc = {0};
