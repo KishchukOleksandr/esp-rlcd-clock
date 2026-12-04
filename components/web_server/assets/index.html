@@ -189,6 +189,82 @@
       </form>
     </section>
 
+    <!-- Debug-панель: синхронізація часу та 3-денний погодинний прогноз (004-weather-time-sync) -->
+    <section class="card" aria-labelledby="debug-weather-heading">
+      <div class="card-header">
+        <h2 id="debug-weather-heading">Debug: Час та прогноз погоди (3 дні)</h2>
+        <span id="dbg-weather-badge" class="badge badge-neutral">Очікування…</span>
+      </div>
+
+      <div class="debug-clock-box">
+        <div class="debug-clock-main">
+          <div id="dbg-clock-time" class="debug-clock-time">--:--:--</div>
+          <div id="dbg-clock-date" class="debug-clock-date">----/--/--</div>
+        </div>
+        <div class="debug-clock-meta">
+          <span id="dbg-clock-sync-badge" class="badge badge-neutral">Не синхронізовано</span>
+          <div id="dbg-clock-tz" class="debug-meta-line">Часовий пояс: —</div>
+          <div id="dbg-clock-source" class="debug-meta-line">Джерело: —</div>
+          <div id="dbg-weather-valid-until" class="debug-meta-line">Дійсний до: —</div>
+        </div>
+      </div>
+
+      <div id="dbg-weather-error" class="alert alert-error hidden" role="status"></div>
+
+      <div id="dbg-current-hour" class="debug-current-card hidden">
+        <div class="debug-current-header">
+          <strong id="dbg-cur-title">Поточна година</strong>
+          <span id="dbg-cur-desc" class="badge badge-neutral">—</span>
+        </div>
+        <div class="debug-metrics-grid">
+          <div class="debug-metric"><span>Температура</span><strong id="dbg-cur-temp">—</strong></div>
+          <div class="debug-metric"><span>Відчувається</span><strong id="dbg-cur-app">—</strong></div>
+          <div class="debug-metric"><span>Вологість</span><strong id="dbg-cur-hum">—</strong></div>
+          <div class="debug-metric"><span>Ймов. опадів</span><strong id="dbg-cur-pop">—</strong></div>
+          <div class="debug-metric"><span>Опади</span><strong id="dbg-cur-precip">—</strong></div>
+          <div class="debug-metric"><span>Тиск</span><strong id="dbg-cur-pres">—</strong></div>
+          <div class="debug-metric"><span>Вітер</span><strong id="dbg-cur-wind">—</strong></div>
+          <div class="debug-metric"><span>Доба</span><strong id="dbg-cur-day">—</strong></div>
+        </div>
+      </div>
+
+      <div class="debug-controls">
+        <div class="debug-tabs" role="tablist" aria-label="Дні прогнозу">
+          <button type="button" class="btn btn-secondary dbg-day-tab active" data-day="0" role="tab">Сьогодні</button>
+          <button type="button" class="btn btn-secondary dbg-day-tab" data-day="1" role="tab">Завтра</button>
+          <button type="button" class="btn btn-secondary dbg-day-tab" data-day="2" role="tab">Післязавтра</button>
+        </div>
+        <div class="button-row">
+          <button type="button" id="btn-dbg-reload" class="btn btn-secondary">Оновити таблицю</button>
+          <button type="button" id="btn-dbg-sync" class="btn btn-primary">Синхронізувати / Дамп у Serial</button>
+        </div>
+      </div>
+
+      <div id="dbg-sync-feedback" class="alert hidden" role="status"></div>
+
+      <div class="debug-table-wrap">
+        <table class="debug-table" aria-label="Погодинний прогноз погоди">
+          <thead>
+            <tr>
+              <th>Час</th>
+              <th>T °C</th>
+              <th>Відч.</th>
+              <th>WMO</th>
+              <th>Вол.</th>
+              <th>Оп.%</th>
+              <th>мм</th>
+              <th>Тиск</th>
+              <th>Вітер</th>
+              <th>Д/Н</th>
+            </tr>
+          </thead>
+          <tbody id="dbg-hourly-tbody">
+            <tr><td colspan="10" class="debug-empty-cell">Дані прогнозу ще не завантажені.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- Налаштування пароля точки доступу та скидання (FR-002, FR-012) -->
     <section class="card" aria-labelledby="ap-config-heading">
       <div class="card-header">

@@ -431,6 +431,9 @@
           mdnsLinkEl.href = "http://" + data.system.mdns_host + "/";
         }
       }
+
+      updateDebugClockFromStatus(data.clock);
+      updateDebugWeatherSummary(data.weather_summary);
     } catch (err) {
       fsmBadge.textContent = "Очікування зв'язку…";
       fsmBadge.className = "badge badge-warn";
@@ -718,6 +721,239 @@
     });
   }
 
+  /* --- Debug Weather & Time Panel (004-weather-time-sync) --- */
+  const dbgWeatherBadge = document.getElementById("dbg-weather-badge");
+  const dbgClockTime = document.getElementById("dbg-clock-time");
+  const dbgClockDate = document.getElementById("dbg-clock-date");
+  const dbgClockSyncBadge = document.getElementById("dbg-clock-sync-badge");
+  const dbgClockTz = document.getElementById("dbg-clock-tz");
+  const dbgClockSource = document.getElementById("dbg-clock-source");
+  const dbgValidUntil = document.getElementById("dbg-weather-valid-until");
+  const dbgWeatherErr = document.getElementById("dbg-weather-error");
+  const dbgCurrentCard = document.getElementById("dbg-current-hour");
+  const dbgCurTitle = document.getElementById("dbg-cur-title");
+  const dbgCurDesc = document.getElementById("dbg-cur-desc");
+  const dbgCurTemp = document.getElementById("dbg-cur-temp");
+  const dbgCurApp = document.getElementById("dbg-cur-app");
+  const dbgCurHum = document.getElementById("dbg-cur-hum");
+  const dbgCurPop = document.getElementById("dbg-cur-pop");
+  const dbgCurPrecip = document.getElementById("dbg-cur-precip");
+  const dbgCurPres = document.getElementById("dbg-cur-pres");
+  const dbgCurWind = document.getElementById("dbg-cur-wind");
+  const dbgCurDay = document.getElementById("dbg-cur-day");
+  const dbgHourlyTbody = document.getElementById("dbg-hourly-tbody");
+  const btnDbgReload = document.getElementById("btn-dbg-reload");
+  const btnDbgSync = document.getElementById("btn-dbg-sync");
+  const dbgSyncFeedback = document.getElementById("dbg-sync-feedback");
+  const dbgDayTabs = document.querySelectorAll(".dbg-day-tab");
+
+  let liveClockState = { synced: false, baseUtc: 0, offsetSec: 7200, basePerfMs: 0 };
+  let dbgForecastData = null;
+  let dbgSelectedDay = 0;
+  let lastFetchedForecastUtc = 0;
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  function renderLiveClockTick() {
+    if (!dbgClockTime || !dbgClockDate) return;
+    if (!liveClockState.synced) {
+      dbgClockTime.textContent = "--:--:--";
+      dbgClockDate.textContent = "Час не синхронізовано";
+      return;
+    }
+    const elapsedSec = Math.floor((Date.now() - liveClockState.basePerfMs) / 1000);
+    const localMs = (liveClockState.baseUtc + elapsedSec + liveClockState.offsetSec) * 1000;
+    const d = new Date(localMs);
+    dbgClockTime.textContent =
+      pad2(d.getUTCHours()) + ":" + pad2(d.getUTCMinutes()) + ":" + pad2(d.getUTCSeconds());
+    dbgClockDate.textContent =
+      d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
+  }
+
+  function updateDebugClockFromStatus(clock) {
+    if (!clock || !dbgClockSyncBadge) return;
+    if (clock.synced && clock.utc_epoch > 0) {
+      liveClockState.synced = true;
+      liveClockState.baseUtc = clock.utc_epoch;
+      liveClockState.offsetSec = clock.utc_offset_sec || 0;
+      liveClockState.basePerfMs = Date.now();
+      dbgClockSyncBadge.textContent = "Синхронізовано";
+      dbgClockSyncBadge.className = "badge badge-success";
+    } else {
+      liveClockState.synced = false;
+      dbgClockSyncBadge.textContent = "Не синхронізовано";
+      dbgClockSyncBadge.className = "badge badge-warn";
+    }
+    if (dbgClockTz) {
+      const offH = Math.trunc((clock.utc_offset_sec || 0) / 3600);
+      const sign = offH >= 0 ? "+" : "";
+      dbgClockTz.textContent =
+        "Пояс: " + (clock.timezone || "Europe/Kyiv") + " (" + (clock.tz_abbr || "EET") +
+        ", UTC" + sign + offH + (clock.tz_from_location ? ", локація" : ", за замовч.") + ")";
+    }
+    if (dbgClockSource) {
+      dbgClockSource.textContent = "Джерело часу: " + (clock.source || "none");
+    }
+    renderLiveClockTick();
+  }
+
+  function validityBadgeInfo(validity) {
+    switch (validity) {
+      case "valid":             return { text: "Актуальний", cls: "badge badge-success" };
+      case "expired":           return { text: "Застарілий", cls: "badge badge-error" };
+      case "location_mismatch": return { text: "Локацію змінено", cls: "badge badge-warn" };
+      case "no_location":       return { text: "Локацію не задано", cls: "badge badge-warn" };
+      default:                  return { text: "Відсутній", cls: "badge badge-neutral" };
+    }
+  }
+
+  function updateDebugWeatherSummary(summary) {
+    if (!summary || !dbgWeatherBadge) return;
+    const info = validityBadgeInfo(summary.validity);
+    dbgWeatherBadge.textContent = summary.sync_in_progress ? "Синхронізація…" : info.text;
+    dbgWeatherBadge.className = info.cls;
+
+    if (dbgValidUntil) {
+      dbgValidUntil.textContent = summary.valid_until_local
+        ? "Дійсний до: " + summary.valid_until_local.replace("T", " ") + " (" + (summary.location_name || "—") + ")"
+        : "Дійсний до: —";
+    }
+
+    if (dbgWeatherErr) {
+      if (summary.last_error) {
+        dbgWeatherErr.textContent = "Остання помилка синхронізації: " + summary.last_error;
+        dbgWeatherErr.classList.remove("hidden");
+      } else {
+        dbgWeatherErr.classList.add("hidden");
+      }
+    }
+
+    if (dbgCurrentCard && summary.current_hour) {
+      const c = summary.current_hour;
+      dbgCurrentCard.classList.remove("hidden");
+      dbgCurTitle.textContent = "Поточна година (" + (c.local_iso || "").replace("T", " ") + ")";
+      dbgCurDesc.textContent = (c.weather_desc || "—") + " (WMO " + c.weather_code + ")";
+      dbgCurTemp.textContent = c.temp_c.toFixed(1) + " °C";
+      dbgCurApp.textContent = c.apparent_temp_c.toFixed(1) + " °C";
+      dbgCurHum.textContent = c.humidity_pct + " %";
+      dbgCurPop.textContent = c.precip_prob_pct + " %";
+      dbgCurPrecip.textContent = c.precip_mm.toFixed(1) + " мм";
+      dbgCurPres.textContent = c.pressure_hpa.toFixed(1) + " гПа";
+      dbgCurWind.textContent = c.wind_speed_kmh.toFixed(1) + " км/год (" + c.wind_dir_deg + "°)";
+      dbgCurDay.textContent = c.is_day ? "День ☀" : "Ніч ☾";
+    } else if (dbgCurrentCard) {
+      dbgCurrentCard.classList.add("hidden");
+    }
+
+    if (summary.has_data && summary.fetched_utc && summary.fetched_utc !== lastFetchedForecastUtc) {
+      lastFetchedForecastUtc = summary.fetched_utc;
+      fetchDebugWeather();
+    }
+  }
+
+  function renderDebugHourlyTable() {
+    if (!dbgHourlyTbody) return;
+    dbgHourlyTbody.innerHTML = "";
+    const fc = dbgForecastData && dbgForecastData.forecast;
+    if (!fc || !fc.has_data || !Array.isArray(fc.hourly) || fc.hourly.length === 0) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 10;
+      td.className = "debug-empty-cell";
+      td.textContent = "Немає завантажених погодинних даних.";
+      tr.appendChild(td);
+      dbgHourlyTbody.appendChild(tr);
+      return;
+    }
+
+    const startIdx = dbgSelectedDay * 24;
+    const endIdx = Math.min(startIdx + 24, fc.hourly.length);
+    for (let i = startIdx; i < endIdx; i++) {
+      const p = fc.hourly[i];
+      const tr = document.createElement("tr");
+      if (i === fc.current_hour_index) {
+        tr.className = "is-current-hour";
+      }
+      const cells = [
+        (p.local || "").replace("T", " "),
+        p.temp.toFixed(1),
+        p.app.toFixed(1),
+        String(p.code),
+        p.hum + "%",
+        p.pp + "%",
+        p.pr.toFixed(1),
+        p.pres.toFixed(1),
+        p.ws.toFixed(1) + "@" + p.wd + "°",
+        p.day ? "☀" : "☾"
+      ];
+      cells.forEach(function (val) {
+        const td = document.createElement("td");
+        td.textContent = val;
+        tr.appendChild(td);
+      });
+      dbgHourlyTbody.appendChild(tr);
+    }
+  }
+
+  async function fetchDebugWeather() {
+    try {
+      const res = await fetch("/api/debug/weather", { cache: "no-store" });
+      if (!res.ok) return;
+      dbgForecastData = await res.json();
+      if (dbgForecastData.clock) {
+        updateDebugClockFromStatus(dbgForecastData.clock);
+      }
+      renderDebugHourlyTable();
+    } catch (err) {
+      /* Ignore transient errors during reconnect */
+    }
+  }
+
+  async function triggerDebugSync() {
+    if (!btnDbgSync) return;
+    btnDbgSync.disabled = true;
+    hideAlert(dbgSyncFeedback);
+    try {
+      const res = await fetch("/api/debug/weather/sync", { method: "POST" });
+      const data = await res.json();
+      showAlert(
+        dbgSyncFeedback,
+        data.internet_available
+          ? "Запущено позачергову синхронізацію та вивід у Serial-монітор."
+          : "Інтернет відсутній: поточний офлайн-стан і кеш виведено у Serial-монітор.",
+        false
+      );
+      setTimeout(function () {
+        fetchStatus();
+        fetchDebugWeather();
+      }, 2000);
+    } catch (err) {
+      showAlert(dbgSyncFeedback, "Не вдалося надіслати запит синхронізації.", true);
+    } finally {
+      btnDbgSync.disabled = false;
+    }
+  }
+
+  dbgDayTabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      dbgSelectedDay = Number(tab.getAttribute("data-day")) || 0;
+      dbgDayTabs.forEach(function (t) { t.classList.remove("active"); });
+      tab.classList.add("active");
+      renderDebugHourlyTable();
+    });
+  });
+
+  if (btnDbgReload) {
+    btnDbgReload.addEventListener("click", fetchDebugWeather);
+  }
+  if (btnDbgSync) {
+    btnDbgSync.addEventListener("click", triggerDebugSync);
+  }
+
   fetchStatus();
+  fetchDebugWeather();
+  setInterval(renderLiveClockTick, 1000);
   setInterval(fetchStatus, 4000);
 })();

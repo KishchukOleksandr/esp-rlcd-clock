@@ -74,6 +74,29 @@ void geo_search_notify_sta_disconnected(void);
 void geo_search_get_internet_status(geo_internet_status_t *out_status);
 
 /**
+ * @brief Callback invoked whenever ESP32 internet reachability state changes.
+ */
+typedef void (*geo_internet_cb_t)(bool available, void *ctx);
+
+/**
+ * @brief Register an optional callback notified on internet availability transitions.
+ */
+void geo_search_register_internet_cb(geo_internet_cb_t cb, void *ctx);
+
+/**
+ * @brief Acquire the shared TLS serialization lock (prevents concurrent mbedTLS sessions in 512KB SRAM).
+ *
+ * @param[in] timeout_ms Maximum wait time in milliseconds.
+ * @return true if lock acquired, false on timeout or if uninitialized.
+ */
+bool geo_search_acquire_tls_lock(uint32_t timeout_ms);
+
+/**
+ * @brief Release the shared TLS serialization lock.
+ */
+void geo_search_release_tls_lock(void);
+
+/**
  * @brief Get stack high-water mark (in bytes) of the background internet probe task for diagnostics.
  *
  * @return High-water mark in bytes, or 0 if task is not initialized.
