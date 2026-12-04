@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "geo_search.h"
+#include "weather_time.h"
 #include "lwip/inet.h"
 #include "mdns.h"
 
@@ -602,6 +603,7 @@ esp_err_t wifi_manager_apply_factory_reset(void)
     }
 
     geo_search_notify_sta_disconnected();
+    weather_time_notify_location_changed();
     esp_wifi_disconnect();
     apply_sta_config("", "");
     return apply_softap_config(WIFI_AP_DEFAULT_PASSWORD);

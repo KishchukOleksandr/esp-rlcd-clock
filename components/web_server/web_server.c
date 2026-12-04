@@ -10,6 +10,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "geo_search.h"
+#include "weather_time.h"
 #include "wifi_manager.h"
 
 static const char *TAG = "web_server";
@@ -266,6 +267,72 @@ static esp_err_t handle_get_status(httpd_req_t *req)
         cJSON_AddBoolToObject(inet_obj, "available", inet.available);
         cJSON_AddBoolToObject(inet_obj, "checked", inet.checked);
         cJSON_AddBoolToObject(inet_obj, "checking", inet.checking);
+        cJSON_AddNumberToObject(inet_obj, "last_check_uptime_sec", (double)inet.last_check_uptime_sec);
+    }
+
+    weather_clock_state_t clk = {0};
+    int64_t now_utc = 0;
+    int32_t eff_off = 0;
+    weather_time_get_clock_snapshot(&clk, &now_utc, &eff_off);
+    cJSON *clk_obj = cJSON_AddObjectToObject(root, "clock");
+    if (clk_obj != NULL) {
+        char local_iso[24] = "";
+        if (clk.synced) {
+            weather_time_format_local_iso(now_utc, eff_off, true, 'T', local_iso, sizeof(local_iso));
+        }
+        cJSON_AddBoolToObject(clk_obj, "synced", clk.synced);
+        cJSON_AddStringToObject(clk_obj, "source", weather_time_source_to_str(clk.source));
+        cJSON_AddStringToObject(clk_obj, "local_iso", local_iso);
+        cJSON_AddNumberToObject(clk_obj, "utc_epoch", (double)now_utc);
+        cJSON_AddNumberToObject(clk_obj, "utc_offset_sec", eff_off);
+        cJSON_AddStringToObject(clk_obj, "timezone", clk.tz_name);
+        cJSON_AddStringToObject(clk_obj, "tz_abbr", clk.tz_abbr);
+        cJSON_AddBoolToObject(clk_obj, "tz_from_location", clk.tz_from_location);
+        cJSON_AddNumberToObject(clk_obj, "last_sync_utc", (double)clk.synced_utc_epoch);
+    }
+
+    weather_forecast_summary_t wsum = {0};
+    weather_time_get_forecast_summary(&wsum);
+    cJSON *w_obj = cJSON_AddObjectToObject(root, "weather_summary");
+    if (w_obj != NULL) {
+        char valid_until_iso[24] = "";
+        if (wsum.has_data) {
+            weather_time_format_local_iso(wsum.valid_until_utc, wsum.utc_offset_sec,
+                                          true, 'T', valid_until_iso, sizeof(valid_until_iso));
+        }
+        cJSON_AddStringToObject(w_obj, "validity", weather_time_validity_to_str(wsum.validity));
+        cJSON_AddBoolToObject(w_obj, "has_data", wsum.has_data);
+        cJSON_AddBoolToObject(w_obj, "sync_in_progress", wsum.sync_in_progress);
+        cJSON_AddStringToObject(w_obj, "location_name", wsum.location_name);
+        cJSON_AddNumberToObject(w_obj, "hours_count", (double)wsum.hours_count);
+        cJSON_AddNumberToObject(w_obj, "fetched_utc", (double)wsum.fetched_utc_epoch);
+        cJSON_AddNumberToObject(w_obj, "valid_until_utc", (double)wsum.valid_until_utc);
+        cJSON_AddStringToObject(w_obj, "valid_until_local", valid_until_iso);
+        cJSON_AddStringToObject(w_obj, "last_error", wsum.last_error);
+
+        if (wsum.has_current_hour) {
+            const weather_hourly_point_t *pt = &wsum.current_hour;
+            char hr_iso[20] = "";
+            weather_time_format_local_iso(pt->timestamp_utc, wsum.utc_offset_sec,
+                                          false, 'T', hr_iso, sizeof(hr_iso));
+            cJSON *cur = cJSON_AddObjectToObject(w_obj, "current_hour");
+            if (cur != NULL) {
+                cJSON_AddStringToObject(cur, "local_iso", hr_iso);
+                cJSON_AddNumberToObject(cur, "temp_c", pt->temp_x10 / 10.0);
+                cJSON_AddNumberToObject(cur, "apparent_temp_c", pt->apparent_temp_x10 / 10.0);
+                cJSON_AddNumberToObject(cur, "humidity_pct", pt->humidity_pct);
+                cJSON_AddNumberToObject(cur, "precip_prob_pct", pt->precip_prob_pct);
+                cJSON_AddNumberToObject(cur, "precip_mm", pt->precip_x10 / 10.0);
+                cJSON_AddNumberToObject(cur, "weather_code", pt->weather_code);
+                cJSON_AddStringToObject(cur, "weather_desc", weather_time_wmo_to_uk_str(pt->weather_code));
+                cJSON_AddNumberToObject(cur, "pressure_hpa", pt->pressure_x10 / 10.0);
+                cJSON_AddNumberToObject(cur, "wind_speed_kmh", pt->wind_speed_x10 / 10.0);
+                cJSON_AddNumberToObject(cur, "wind_dir_deg", pt->wind_dir_deg);
+                cJSON_AddNumberToObject(cur, "is_day", pt->is_day);
+            }
+        } else {
+            cJSON_AddNullToObject(w_obj, "current_hour");
+        }
     }
 
     location_config_t loc = {0};
@@ -479,6 +546,7 @@ static esp_err_t handle_post_location(httpd_req_t *req)
 
     location_config_t saved_loc = {0};
     config_store_get_location(&saved_loc);
+    weather_time_notify_location_changed();
 
     cJSON_AddStringToObject(resp, "status", "saved");
     cJSON_AddStringToObject(resp, "message", "Місце знаходження успішно збережено.");
@@ -572,6 +640,170 @@ static esp_err_t handle_get_location_search(httpd_req_t *req)
     return res;
 }
 
+static void json_escape_str(const char *src, char *dst, size_t dst_size)
+{
+    size_t w = 0U;
+    if (dst_size == 0U) {
+        return;
+    }
+    if (src != NULL) {
+        for (size_t i = 0U; src[i] != '\0' && w + 2U < dst_size; ++i) {
+            unsigned char c = (unsigned char)src[i];
+            if (c == '"' || c == '\\') {
+                dst[w++] = '\\';
+                dst[w++] = (char)c;
+            } else if (c >= 0x20U) {
+                dst[w++] = (char)c;
+            }
+        }
+    }
+    dst[w] = '\0';
+}
+
+static esp_err_t handle_get_debug_weather(httpd_req_t *req)
+{
+    /* Static snapshot buffer used exclusively inside single-threaded httpd task (0 heap alloc) */
+    static weather_forecast_snapshot_t s_http_snap;
+    weather_validity_t validity = WEATHER_VALIDITY_UNAVAILABLE;
+    weather_sync_diagnostics_t diag = {0};
+    int cur_idx = -1;
+
+    esp_err_t copy_err = weather_time_copy_forecast_snapshot(&s_http_snap, &validity, &diag, &cur_idx);
+    if (copy_err != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Weather state busy");
+    }
+
+    geo_internet_status_t inet = {0};
+    geo_search_get_internet_status(&inet);
+
+    weather_clock_state_t clk = {0};
+    int64_t now_utc = 0;
+    int32_t eff_off = 0;
+    weather_time_get_clock_snapshot(&clk, &now_utc, &eff_off);
+
+    char local_iso[24] = "";
+    if (clk.synced) {
+        weather_time_format_local_iso(now_utc, eff_off, true, 'T', local_iso, sizeof(local_iso));
+    }
+
+    char valid_from[20] = "";
+    char valid_until[24] = "";
+    if (s_http_snap.has_data) {
+        weather_time_format_local_iso(s_http_snap.valid_from_utc, s_http_snap.utc_offset_sec,
+                                      false, 'T', valid_from, sizeof(valid_from));
+        weather_time_format_local_iso(s_http_snap.valid_until_utc, s_http_snap.utc_offset_sec,
+                                      true, 'T', valid_until, sizeof(valid_until));
+    }
+
+    char esc_loc[LOC_NAME_MAX_LEN * 2U + 2U];
+    char esc_err[WEATHER_LAST_ERR_MAX_LEN * 2U + 2U];
+    char esc_tz[WEATHER_TZ_NAME_MAX_LEN * 2U + 2U];
+    char esc_abbr[WEATHER_TZ_ABBR_MAX_LEN * 2U + 2U];
+    json_escape_str(s_http_snap.location_name, esc_loc, sizeof(esc_loc));
+    json_escape_str(diag.last_error, esc_err, sizeof(esc_err));
+    json_escape_str(clk.tz_name, esc_tz, sizeof(esc_tz));
+    json_escape_str(clk.tz_abbr, esc_abbr, sizeof(esc_abbr));
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+
+    char chunk[512];
+    int n = snprintf(
+        chunk, sizeof(chunk),
+        "{\"internet_available\":%s,\"clock\":{\"synced\":%s,\"source\":\"%s\","
+        "\"local_iso\":\"%s\",\"utc_epoch\":%lld,\"utc_offset_sec\":%ld,"
+        "\"timezone\":\"%s\",\"tz_abbr\":\"%s\",\"tz_from_location\":%s,"
+        "\"last_sync_utc\":%lld},",
+        inet.available ? "true" : "false",
+        clk.synced ? "true" : "false",
+        weather_time_source_to_str(clk.source),
+        local_iso,
+        (long long)now_utc,
+        (long)eff_off,
+        esc_tz,
+        esc_abbr,
+        clk.tz_from_location ? "true" : "false",
+        (long long)clk.synced_utc_epoch);
+    if (n <= 0 || httpd_resp_send_chunk(req, chunk, n) != ESP_OK) {
+        return ESP_FAIL;
+    }
+
+    n = snprintf(
+        chunk, sizeof(chunk),
+        "\"forecast\":{\"validity\":\"%s\",\"has_data\":%s,\"sync_in_progress\":%s,"
+        "\"location_name\":\"%s\",\"latitude\":%.4f,\"longitude\":%.4f,"
+        "\"fetched_utc\":%lld,\"valid_from_local\":\"%s\",\"valid_until_local\":\"%s\","
+        "\"current_hour_index\":%d,\"count\":%u,\"last_error\":\"%s\",\"hourly\":[",
+        weather_time_validity_to_str(validity),
+        s_http_snap.has_data ? "true" : "false",
+        diag.sync_in_progress ? "true" : "false",
+        esc_loc,
+        s_http_snap.latitude,
+        s_http_snap.longitude,
+        (long long)s_http_snap.fetched_utc_epoch,
+        valid_from,
+        valid_until,
+        cur_idx,
+        (unsigned)s_http_snap.count,
+        esc_err);
+    if (n <= 0 || httpd_resp_send_chunk(req, chunk, n) != ESP_OK) {
+        return ESP_FAIL;
+    }
+
+    for (uint8_t i = 0U; i < s_http_snap.count; ++i) {
+        const weather_hourly_point_t *p = &s_http_snap.points[i];
+        char pt_local[20];
+        weather_time_format_local_iso(p->timestamp_utc, s_http_snap.utc_offset_sec,
+                                      false, 'T', pt_local, sizeof(pt_local));
+        n = snprintf(
+            chunk, sizeof(chunk),
+            "%s{\"t\":%lld,\"local\":\"%s\",\"temp\":%.1f,\"app\":%.1f,"
+            "\"hum\":%u,\"pp\":%u,\"pr\":%.1f,\"code\":%u,\"pres\":%.1f,"
+            "\"ws\":%.1f,\"wd\":%u,\"day\":%u}",
+            (i == 0U) ? "" : ",",
+            (long long)p->timestamp_utc,
+            pt_local,
+            p->temp_x10 / 10.0,
+            p->apparent_temp_x10 / 10.0,
+            (unsigned)p->humidity_pct,
+            (unsigned)p->precip_prob_pct,
+            p->precip_x10 / 10.0,
+            (unsigned)p->weather_code,
+            p->pressure_x10 / 10.0,
+            p->wind_speed_x10 / 10.0,
+            (unsigned)p->wind_dir_deg,
+            (unsigned)p->is_day);
+        if (n <= 0 || httpd_resp_send_chunk(req, chunk, n) != ESP_OK) {
+            return ESP_FAIL;
+        }
+    }
+
+    if (httpd_resp_send_chunk(req, "]}}", 3) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    return httpd_resp_send_chunk(req, NULL, 0);
+}
+
+static esp_err_t handle_post_debug_weather_sync(httpd_req_t *req)
+{
+    /* Strictly non-blocking: notifies weather_sync_task without any delay inside httpd */
+    weather_time_request_sync_and_dump();
+
+    geo_internet_status_t inet = {0};
+    geo_search_get_internet_status(&inet);
+
+    cJSON *resp = cJSON_CreateObject();
+    if (resp == NULL) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+    cJSON_AddStringToObject(resp, "status", "triggered");
+    cJSON_AddBoolToObject(resp, "internet_available", inet.available);
+
+    esp_err_t res = send_json_response(req, "200 OK", resp);
+    cJSON_Delete(resp);
+    return res;
+}
+
 static esp_err_t handle_captive_portal_redirect(httpd_req_t *req)
 {
     httpd_resp_set_status(req, "302 Found");
@@ -604,7 +836,7 @@ esp_err_t web_server_start(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 16;
+    config.max_uri_handlers = 20;
     config.lru_purge_enable = true;
     config.stack_size = 8192;
 
@@ -622,7 +854,9 @@ esp_err_t web_server_start(void)
         { .uri = "/api/health",          .method = HTTP_GET,  .handler = handle_get_status,             .user_ctx = NULL },
         { .uri = "/api/location",        .method = HTTP_GET,  .handler = handle_get_location,           .user_ctx = NULL },
         { .uri = "/api/location",        .method = HTTP_POST, .handler = handle_post_location,          .user_ctx = NULL },
-        { .uri = "/api/location/search", .method = HTTP_GET,  .handler = handle_get_location_search,    .user_ctx = NULL },
+        { .uri = "/api/location/search",    .method = HTTP_GET,  .handler = handle_get_location_search,     .user_ctx = NULL },
+        { .uri = "/api/debug/weather",      .method = HTTP_GET,  .handler = handle_get_debug_weather,       .user_ctx = NULL },
+        { .uri = "/api/debug/weather/sync", .method = HTTP_POST, .handler = handle_post_debug_weather_sync, .user_ctx = NULL },
         { .uri = "/api/wifi/scan",       .method = HTTP_GET,  .handler = handle_get_wifi_scan,          .user_ctx = NULL },
         { .uri = "/api/wifi/connect",    .method = HTTP_POST, .handler = handle_post_wifi_connect,      .user_ctx = NULL },
         { .uri = "/api/wifi/ap-password",.method = HTTP_POST, .handler = handle_post_ap_password,       .user_ctx = NULL },

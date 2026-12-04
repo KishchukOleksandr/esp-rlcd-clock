@@ -37,6 +37,8 @@ static SemaphoreHandle_t s_search_mutex = NULL;
 static TaskHandle_t s_probe_task = NULL;
 static bool s_sta_connected = false;
 static geo_internet_status_t s_internet = {0};
+static geo_internet_cb_t s_internet_cb = NULL;
+static void *s_internet_cb_ctx = NULL;
 
 /* Static fixed response buffer guarded exclusively by s_search_mutex (Constitution Principle III) */
 static char s_resp_buf[GEO_RESP_BUF_SIZE];
@@ -130,8 +132,13 @@ static void geo_probe_task(void *arg)
 
         bool ok = tcp_probe_geocoding_host();
         int64_t now_sec = esp_timer_get_time() / 1000000LL;
+        bool prev_available = false;
+        bool new_available = false;
+        geo_internet_cb_t cb = NULL;
+        void *cb_ctx = NULL;
 
         if (xSemaphoreTake(s_state_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+            prev_available = s_internet.available;
             s_internet.checking = false;
             if (s_sta_connected) {
                 s_internet.available = ok;
@@ -141,11 +148,18 @@ static void geo_probe_task(void *arg)
                 s_internet.available = false;
                 s_internet.checked = false;
             }
+            new_available = s_internet.available;
+            cb = s_internet_cb;
+            cb_ctx = s_internet_cb_ctx;
             xSemaphoreGive(s_state_mutex);
         }
 
         ESP_LOGI(TAG, "Internet reachability probe (%s:%s): %s",
                  GEO_API_HOST, GEO_API_PORT_STR, ok ? "ONLINE" : "OFFLINE");
+
+        if (cb != NULL && new_available != prev_available) {
+            cb(new_available, cb_ctx);
+        }
     }
 }
 
@@ -204,12 +218,53 @@ void geo_search_notify_sta_disconnected(void)
         return;
     }
 
+    bool was_available = false;
+    geo_internet_cb_t cb = NULL;
+    void *cb_ctx = NULL;
+
     if (xSemaphoreTake(s_state_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        was_available = s_internet.available;
         s_sta_connected = false;
         s_internet.available = false;
         s_internet.checked = false;
         s_internet.checking = false;
+        cb = s_internet_cb;
+        cb_ctx = s_internet_cb_ctx;
         xSemaphoreGive(s_state_mutex);
+    }
+
+    if (cb != NULL && was_available) {
+        cb(false, cb_ctx);
+    }
+}
+
+void geo_search_register_internet_cb(geo_internet_cb_t cb, void *ctx)
+{
+    if (s_state_mutex == NULL) {
+        s_internet_cb = cb;
+        s_internet_cb_ctx = ctx;
+        return;
+    }
+
+    if (xSemaphoreTake(s_state_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        s_internet_cb = cb;
+        s_internet_cb_ctx = ctx;
+        xSemaphoreGive(s_state_mutex);
+    }
+}
+
+bool geo_search_acquire_tls_lock(uint32_t timeout_ms)
+{
+    if (s_search_mutex == NULL) {
+        return false;
+    }
+    return (xSemaphoreTake(s_search_mutex, pdMS_TO_TICKS(timeout_ms)) == pdTRUE);
+}
+
+void geo_search_release_tls_lock(void)
+{
+    if (s_search_mutex != NULL) {
+        xSemaphoreGive(s_search_mutex);
     }
 }
 
