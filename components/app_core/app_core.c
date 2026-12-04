@@ -7,6 +7,7 @@
 #include "freertos/task.h"
 #include "geo_search.h"
 #include "hal_button.h"
+#include "hdc1080.h"
 #include "weather_time.h"
 #include "web_server.h"
 #include "wifi_manager.h"
@@ -76,6 +77,11 @@ esp_err_t app_core_init(void)
         ESP_LOGW(TAG, "BOOT button initialization warning: %s", esp_err_to_name(err));
     }
 
+    err = hdc1080_init();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "HDC1080 sensor service initialization warning: %s", esp_err_to_name(err));
+    }
+
     ESP_LOGI(TAG, "ESP Weather Clock ready: SoftAP='%s' (http://%s/), mDNS=http://%s/",
              WIFI_AP_FIXED_SSID, WIFI_AP_DEFAULT_IP, WIFI_MDNS_FQDN);
     return ESP_OK;
@@ -91,7 +97,7 @@ void app_core_log_diagnostics(void)
     geo_internet_status_t inet = {0};
     geo_search_get_internet_status(&inet);
 
-    ESP_LOGI(TAG, "Health: fsm=%s, sta_ip=%s, inet=%d, ap_clients=%u, loc='%s'(%d), free_heap=%lu B, min_heap=%lu B, stack_hwm=%u B, probe_hwm=%lu B, weather_hwm=%lu B",
+    ESP_LOGI(TAG, "Health: fsm=%s, sta_ip=%s, inet=%d, ap_clients=%u, loc='%s'(%d), free_heap=%lu B, min_heap=%lu B, stack_hwm=%u B, probe_hwm=%lu B, weather_hwm=%lu B, hdc_hwm=%lu B",
              wifi_fsm_state_to_str(st.fsm_state),
              st.sta_ip,
              (int)inet.available,
@@ -102,6 +108,8 @@ void app_core_log_diagnostics(void)
              (unsigned long)esp_get_minimum_free_heap_size(),
              (unsigned)(stack_hwm * sizeof(StackType_t)),
              (unsigned long)geo_search_get_probe_stack_hwm_bytes(),
-             (unsigned long)weather_time_get_sync_stack_hwm_bytes());
+             (unsigned long)weather_time_get_sync_stack_hwm_bytes(),
+             (unsigned long)hdc1080_get_task_stack_hwm_bytes());
     weather_time_log_debug_status(false);
+    hdc1080_log_status();
 }
