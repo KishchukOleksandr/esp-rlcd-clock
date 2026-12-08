@@ -1,0 +1,101 @@
+menu "Osptek YDP420HT004-V3 Display & Touch"
+
+    config DISPLAY_SPI_HOST
+        int "SPI host number (SPI2_HOST = 1)"
+        range 1 1
+        default 1
+        help
+            SPI peripheral host for ST7305 display on ESP32-C6 (SPI2_HOST = 1).
+
+    config DISPLAY_SPI_SCLK_GPIO
+        int "LCD SPI SCLK GPIO"
+        range 0 30
+        default 18
+        help
+            GPIO pin for ST7305 SPI SCLK (default GPIO18 on ESP32-C6-DEV-KIT-N8).
+
+    config DISPLAY_SPI_MOSI_GPIO
+        int "LCD SPI MOSI GPIO"
+        range 0 30
+        default 19
+        help
+            GPIO pin for ST7305 SPI MOSI/SDA (default GPIO19 on ESP32-C6-DEV-KIT-N8).
+
+    config DISPLAY_SPI_CS_GPIO
+        int "LCD SPI CS GPIO"
+        range -1 30
+        default 20
+        help
+            GPIO pin for ST7305 SPI CS (default GPIO20; -1 if tied low externally).
+
+    config DISPLAY_LCD_DC_GPIO
+        int "LCD DC (RS) GPIO"
+        range 0 30
+        default 21
+        help
+            GPIO pin for ST7305 Data/Command (RS) line (default GPIO21).
+
+    config DISPLAY_LCD_RST_GPIO
+        int "LCD RST GPIO"
+        range -1 30
+        default 22
+        help
+            GPIO pin for ST7305 hardware Reset (active LOW, default GPIO22).
+
+    config DISPLAY_SPI_CLOCK_HZ
+        int "LCD SPI clock frequency (Hz)"
+        range 1000000 40000000
+        default 20000000
+        help
+            SPI clock speed in Hz for ST7305 (default 20 MHz, max 40 MHz).
+
+    config DISPLAY_TOUCH_RST_GPIO
+        int "Touch FT3269 RST GPIO"
+        range -1 30
+        default 23
+        help
+            GPIO pin for FT3269 hardware Reset (active LOW, default GPIO23; -1 if not wired).
+
+    config DISPLAY_TOUCH_INT_GPIO
+        int "Touch FT3269 INT GPIO (optional)"
+        range -1 30
+        default -1
+        help
+            Optional active-LOW interrupt GPIO for FT3269 (-1 to disable and poll every 30 ms).
+
+    config DISPLAY_TOUCH_POLL_MS
+        int "Touch polling interval (ms)"
+        range 10 100
+        default 30
+        help
+            Polling cadence for FT3269 touch controller and display_task tick (ms).
+
+    config DISPLAY_TOUCH_RECOVERY_MS
+        int "Touch recovery re-probe interval (ms)"
+        range 5000 60000
+        default 15000
+        help
+            Interval between automatic FT3269 re-detection attempts when missing or in comm error.
+
+    config DISPLAY_AUTO_RETURN_SEC
+        int "Secondary screen auto-return timeout (s)"
+        range 5 300
+        default 30
+        help
+            Inactivity timeout (seconds) before returning from Forecast/System screen to Main screen.
+
+    config DISPLAY_TEST_AUTO_EXIT_SEC
+        int "Test mode auto-exit timeout (s)"
+        range 10 300
+        default 60
+        help
+            Inactivity timeout (seconds) before automatically exiting display test mode to Main screen.
+
+    config DISPLAY_LPM_IDLE_MS
+        int "Idle delay before switching ST7305 HPM -> LPM (ms)"
+        range 500 10000
+        default 2000
+        help
+            Delay after interactive updates before switching ST7305 to 1 Hz Low Power Mode (0x39).
+
+endmenu

@@ -53,6 +53,59 @@
       </details>
     </section>
 
+    <!-- Дисплей та ємнісний сенсор Osptek YDP420HT004-V3 (006-osptek-ydp420-display: FR-009, FR-010, FR-011) -->
+    <section class="card" aria-labelledby="display-heading">
+      <div class="card-header">
+        <h2 id="display-heading">Дисплей та сенсор (YDP420HT004-V3)</h2>
+        <span id="disp-status-badge" class="badge badge-neutral">Ініціалізація…</span>
+      </div>
+
+      <div class="sensor-metrics-grid">
+        <div class="sensor-metric-box">
+          <div class="sensor-metric-label">Активний екран (400×300)</div>
+          <div id="disp-active-screen" class="display-metric-value">Головний</div>
+        </div>
+        <div class="sensor-metric-box">
+          <div class="sensor-metric-label">Сенсор дотику (FT3269)</div>
+          <div id="disp-touch-status" class="display-metric-value">—</div>
+        </div>
+      </div>
+
+      <div id="disp-action-feedback" class="alert hidden" role="status"></div>
+
+      <div class="display-section-title">Керування дисплеєм та екранами</div>
+      <div class="display-actions-grid">
+        <button type="button" id="btn-disp-refresh" class="btn btn-primary btn-sm">Оновити</button>
+        <button type="button" id="btn-disp-sleep-toggle" class="btn btn-secondary btn-sm">Сон</button>
+        <button type="button" id="btn-disp-reinit" class="btn btn-secondary btn-sm">Повторна ініціалізація</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-disp-screen" data-screen="main">Екран: Головний</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-disp-screen" data-screen="forecast">Екран: Прогноз</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-disp-screen" data-screen="system">Екран: Система</button>
+      </div>
+
+      <div class="display-section-title">Вбудовані візуальні та сенсорні тести (автовихід через 60 с)</div>
+      <div class="display-tests-grid">
+        <button type="button" class="btn btn-secondary btn-sm btn-disp-test" data-pattern="white">Світлий</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-disp-test" data-pattern="black">Темний</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-disp-test" data-pattern="border">Рамка 400×300</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-disp-test" data-pattern="checker">Шахівниця</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-disp-test" data-pattern="text">Текст UA</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-disp-test" data-pattern="touch">Тест дотику</button>
+        <button type="button" id="btn-disp-exit-test" class="btn btn-danger btn-sm">Вийти з тесту</button>
+      </div>
+
+      <details class="diagnostics-panel">
+        <summary>Діагностика дисплея ST7305 та тачскрина FT3269</summary>
+        <dl class="kv-list kv-inline">
+          <div><dt>Орієнтація / режим:</dt><dd id="disp-mode-info">400×300, альбомна (—)</dd></div>
+          <div><dt>Оновлень / помилок LCD:</dt><dd id="disp-counters">0 / 0</dd></div>
+          <div><dt>Останнє оновлення:</dt><dd id="disp-last-refresh">—</dd></div>
+          <div><dt>FT3269 ID / дотики / пом.:</dt><dd id="disp-touch-diag">0x00 / 0 / 0</dd></div>
+          <div><dt>Останній дотик (X, Y):</dt><dd id="disp-touch-last">—</dd></div>
+        </dl>
+      </details>
+    </section>
+
     <!-- Поточний стан мережевих інтерфейсів (FR-004, FR-011) -->
     <section class="card" aria-labelledby="status-heading">
       <div class="card-header">

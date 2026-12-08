@@ -69,6 +69,23 @@
   const sensorCountersEl = document.getElementById("sensor-counters");
   const sensorIdsEl = document.getElementById("sensor-ids");
   const sensorVoltageStatusEl = document.getElementById("sensor-voltage-status");
+
+  const dispStatusBadge = document.getElementById("disp-status-badge");
+  const dispActiveScreenEl = document.getElementById("disp-active-screen");
+  const dispTouchStatusEl = document.getElementById("disp-touch-status");
+  const dispActionFeedback = document.getElementById("disp-action-feedback");
+  const dispModeInfoEl = document.getElementById("disp-mode-info");
+  const dispCountersEl = document.getElementById("disp-counters");
+  const dispLastRefreshEl = document.getElementById("disp-last-refresh");
+  const dispTouchDiagEl = document.getElementById("disp-touch-diag");
+  const dispTouchLastEl = document.getElementById("disp-touch-last");
+  const btnDispRefresh = document.getElementById("btn-disp-refresh");
+  const btnDispSleepToggle = document.getElementById("btn-disp-sleep-toggle");
+  const btnDispReinit = document.getElementById("btn-disp-reinit");
+  const btnDispExitTest = document.getElementById("btn-disp-exit-test");
+  const btnDispScreens = document.querySelectorAll(".btn-disp-screen");
+  const btnDispTests = document.querySelectorAll(".btn-disp-test");
+  let dispIsSleeping = false;
   const staConnectedEl = document.getElementById("sta-connected");
   const staSsidEl = document.getElementById("sta-ssid");
   const staIpEl = document.getElementById("sta-ip");
@@ -281,6 +298,102 @@
 
     if (sensorVoltageStatusEl) {
       sensorVoltageStatusEl.textContent = sensor.low_voltage ? "Низька (< 2.8 В)" : "Норма (> 2.8 В)";
+    }
+  }
+
+  function updateDisplayUi(disp) {
+    if (!dispStatusBadge) {
+      return;
+    }
+    if (!disp) {
+      dispStatusBadge.textContent = "Недоступно";
+      dispStatusBadge.className = "badge badge-neutral";
+      return;
+    }
+
+    dispStatusBadge.textContent = disp.state_label || disp.state || "Невідомо";
+    if (disp.state === "ready") {
+      dispStatusBadge.className = "badge badge-success";
+    } else if (disp.state === "test" || disp.state === "sleep") {
+      dispStatusBadge.className = "badge badge-warn";
+    } else if (disp.state === "error") {
+      dispStatusBadge.className = "badge badge-error";
+    } else {
+      dispStatusBadge.className = "badge badge-neutral";
+    }
+
+    dispIsSleeping = disp.state === "sleep";
+    if (btnDispSleepToggle) {
+      btnDispSleepToggle.textContent = dispIsSleeping ? "Пробудити" : "Сон";
+    }
+
+    if (dispActiveScreenEl) {
+      let scr = disp.active_screen_label || disp.active_screen || "—";
+      if (disp.active_screen === "test" && disp.test_pattern && disp.test_pattern !== "none") {
+        scr += " (" + disp.test_pattern + ")";
+      }
+      dispActiveScreenEl.textContent = scr;
+    }
+
+    if (dispModeInfoEl) {
+      dispModeInfoEl.textContent =
+        String(disp.width || 400) + "×" + String(disp.height || 300) +
+        ", альбомна (" + String(disp.power_mode || "—").toUpperCase() + ")";
+    }
+
+    if (dispCountersEl) {
+      dispCountersEl.textContent = String(disp.refresh_count ?? 0) + " / " + String(disp.err_count ?? 0);
+    }
+
+    if (dispLastRefreshEl) {
+      if (disp.last_refresh_local_iso) {
+        dispLastRefreshEl.textContent = String(disp.last_refresh_local_iso).replace("T", " ");
+      } else if (Number(disp.last_refresh_uptime_sec) > 0) {
+        dispLastRefreshEl.textContent = "uptime " + formatUptime(disp.last_refresh_uptime_sec);
+      } else {
+        dispLastRefreshEl.textContent = "—";
+      }
+    }
+
+    const tch = disp.touch;
+    if (tch) {
+      if (dispTouchStatusEl) {
+        dispTouchStatusEl.textContent = tch.state_label || tch.state || "—";
+      }
+      if (dispTouchDiagEl) {
+        dispTouchDiagEl.textContent =
+          (tch.chip_id || "0x00") + " / " + String(tch.touch_count ?? 0) + " / " + String(tch.err_count ?? 0);
+      }
+      if (dispTouchLastEl) {
+        if (Number(tch.touch_count) > 0) {
+          const ts = tch.last_touch_local_iso
+            ? String(tch.last_touch_local_iso).replace("T", " ")
+            : ("uptime " + formatUptime(tch.last_touch_uptime_sec));
+          dispTouchLastEl.textContent = "(" + String(tch.last_x) + ", " + String(tch.last_y) + ") • " + ts;
+        } else {
+          dispTouchLastEl.textContent = "—";
+        }
+      }
+    }
+  }
+
+  async function sendDisplayAction(payload) {
+    hideAlert(dispActionFeedback);
+    try {
+      const res = await fetch("/api/display/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert(dispActionFeedback, data.message || "Помилка виконання команди дисплея.", true);
+      } else {
+        showAlert(dispActionFeedback, data.message || "Команду виконано.", false);
+        setTimeout(fetchStatus, 350);
+      }
+    } catch (err) {
+      showAlert(dispActionFeedback, "Не вдалося надіслати команду дисплея.", true);
     }
   }
 
@@ -503,6 +616,7 @@
       }
 
       updateSensorUi(data.sensor);
+      updateDisplayUi(data.display);
       updateDebugClockFromStatus(data.clock);
       updateDebugWeatherSummary(data.weather_summary);
     } catch (err) {
@@ -1022,6 +1136,43 @@
   if (btnDbgSync) {
     btnDbgSync.addEventListener("click", triggerDebugSync);
   }
+
+  if (btnDispRefresh) {
+    btnDispRefresh.addEventListener("click", function () {
+      sendDisplayAction({ action: "refresh" });
+    });
+  }
+  if (btnDispSleepToggle) {
+    btnDispSleepToggle.addEventListener("click", function () {
+      sendDisplayAction({ action: dispIsSleeping ? "wake" : "sleep" });
+    });
+  }
+  if (btnDispReinit) {
+    btnDispReinit.addEventListener("click", function () {
+      sendDisplayAction({ action: "reinit" });
+    });
+  }
+  if (btnDispExitTest) {
+    btnDispExitTest.addEventListener("click", function () {
+      sendDisplayAction({ action: "exit_test" });
+    });
+  }
+  btnDispScreens.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const scr = btn.getAttribute("data-screen");
+      if (scr) {
+        sendDisplayAction({ action: "screen", screen: scr });
+      }
+    });
+  });
+  btnDispTests.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const pat = btn.getAttribute("data-pattern");
+      if (pat) {
+        sendDisplayAction({ action: "test", pattern: pat });
+      }
+    });
+  });
 
   fetchStatus();
   fetchDebugWeather();

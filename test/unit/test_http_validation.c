@@ -113,3 +113,38 @@ TEST_CASE("web_server extracts and validates GET /api/location/search query para
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG,
         web_server_extract_search_query("q=Kyiv%0A", q, sizeof(q)));
 }
+
+TEST_CASE("web_server parses and validates POST /api/display/action JSON payloads (006-osptek-ydp420-display)", "[web_server]")
+{
+    display_cmd_t cmd;
+
+    TEST_ASSERT_EQUAL(ESP_OK, web_server_parse_display_action_json("{\"action\":\"refresh\"}", &cmd));
+    TEST_ASSERT_EQUAL(DISPLAY_CMD_REFRESH, cmd.type);
+
+    TEST_ASSERT_EQUAL(ESP_OK, web_server_parse_display_action_json("{\"action\":\"sleep\"}", &cmd));
+    TEST_ASSERT_EQUAL(DISPLAY_CMD_SLEEP, cmd.type);
+
+    TEST_ASSERT_EQUAL(ESP_OK, web_server_parse_display_action_json("{\"action\":\"wake\"}", &cmd));
+    TEST_ASSERT_EQUAL(DISPLAY_CMD_WAKE, cmd.type);
+
+    TEST_ASSERT_EQUAL(ESP_OK, web_server_parse_display_action_json("{\"action\":\"reinit\"}", &cmd));
+    TEST_ASSERT_EQUAL(DISPLAY_CMD_REINIT, cmd.type);
+
+    TEST_ASSERT_EQUAL(ESP_OK, web_server_parse_display_action_json("{\"action\":\"exit_test\"}", &cmd));
+    TEST_ASSERT_EQUAL(DISPLAY_CMD_EXIT_TEST, cmd.type);
+
+    TEST_ASSERT_EQUAL(ESP_OK, web_server_parse_display_action_json("{\"action\":\"screen\",\"screen\":\"forecast\"}", &cmd));
+    TEST_ASSERT_EQUAL(DISPLAY_CMD_SET_SCREEN, cmd.type);
+    TEST_ASSERT_EQUAL(DISPLAY_SCREEN_FORECAST, cmd.screen);
+
+    TEST_ASSERT_EQUAL(ESP_OK, web_server_parse_display_action_json("{\"action\":\"test\",\"pattern\":\"border\"}", &cmd));
+    TEST_ASSERT_EQUAL(DISPLAY_CMD_START_TEST, cmd.type);
+    TEST_ASSERT_EQUAL(DISPLAY_TEST_BORDER, cmd.pattern);
+
+    /* Reject invalid action, missing/unknown screen/pattern, or malformed JSON */
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, web_server_parse_display_action_json("{\"action\":\"unknown\"}", &cmd));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, web_server_parse_display_action_json("{\"action\":\"screen\",\"screen\":\"bad\"}", &cmd));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, web_server_parse_display_action_json("{\"action\":\"test\",\"pattern\":\"rainbow\"}", &cmd));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, web_server_parse_display_action_json("{bad json", &cmd));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, web_server_parse_display_action_json(NULL, &cmd));
+}

@@ -1,0 +1,22 @@
+idf_component_register(
+    SRCS
+        "st7305_core.c"
+        "display_gfx.c"
+        "display_fonts.c"
+        "ft3269_core.c"
+        "display_ui.c"
+        "st7305_driver.c"
+        "ft3269_driver.c"
+        "display_rlcd.c"
+    INCLUDE_DIRS "include"
+    REQUIRES
+        board_hal
+        config_store
+        wifi_manager
+        geo_search
+        weather_time
+        hdc1080
+        esp_timer
+        esp_driver_gpio
+        log
+)
