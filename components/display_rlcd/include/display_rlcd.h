@@ -108,6 +108,10 @@ typedef enum {
     DISPLAY_FONT_SMALL = 0,   /* 8x14 Cyrillic + Latin + symbols */
     DISPLAY_FONT_MEDIUM,      /* 12x20 Cyrillic + Latin + symbols (scaled/crisp) */
     DISPLAY_FONT_CLOCK_LG,    /* Large high-contrast clock digits 0-9, :, - */
+    DISPLAY_FONT_SWISS_STATUS,/* 14-16 px Swiss RLCD status bar font (UPPERCASE) */
+    DISPLAY_FONT_SWISS_DATE,  /* 16-18 px Swiss RLCD date row font (UPPERCASE) */
+    DISPLAY_FONT_SWISS_SENSOR,/* 46-48 px Swiss RLCD indoor sensor digits */
+    DISPLAY_FONT_SWISS_CLOCK, /* 108-116 px Swiss RLCD monolithic clock digits */
 } display_font_id_t;
 
 /**
@@ -293,12 +297,19 @@ void st7305_canvas_invert_rect(display_canvas_t *c, int32_t x, int32_t y, int32_
  * Pure 1-bit monochrome graphics & UTF-8 font API (display_gfx.c, display_fonts.c)
  * ------------------------------------------------------------------------- */
 size_t display_utf8_next(const char *str, uint32_t *out_cp);
+uint32_t display_utf8_to_upper_cp(uint32_t cp);
 void display_gfx_draw_line(display_canvas_t *c, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t color);
 void display_gfx_draw_rect(display_canvas_t *c, int32_t x, int32_t y, int32_t w, int32_t h, uint8_t color);
+void display_gfx_fill_round_rect(display_canvas_t *c, int32_t x, int32_t y, int32_t w, int32_t h,
+                                 int32_t r, uint8_t color);
+void display_gfx_draw_bitmap_1bpp(display_canvas_t *c, int32_t x, int32_t y,
+                                  uint16_t w, uint16_t h, const uint8_t *bitmap, uint8_t color);
 int32_t display_gfx_measure_text(display_font_id_t font, const char *utf8);
 void display_gfx_draw_text(display_canvas_t *c, int32_t x, int32_t y, display_font_id_t font, const char *utf8, uint8_t color);
 void display_gfx_draw_text_clipped(display_canvas_t *c, int32_t x, int32_t y, int32_t max_w,
                                    display_font_id_t font, const char *utf8, uint8_t color);
+void display_gfx_draw_text_upper_clipped(display_canvas_t *c, int32_t x, int32_t y, int32_t max_w,
+                                         display_font_id_t font, const char *utf8, uint8_t color);
 void display_gfx_draw_wmo_icon(display_canvas_t *c, int32_t x, int32_t y,
                                uint8_t wmo_code, bool is_day, bool large_32px);
 

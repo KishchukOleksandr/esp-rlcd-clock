@@ -3,6 +3,7 @@ idf_component_register(
         "st7305_core.c"
         "display_gfx.c"
         "display_fonts.c"
+        "display_fonts_swiss.c"
         "ft3269_core.c"
         "display_ui.c"
         "st7305_driver.c"

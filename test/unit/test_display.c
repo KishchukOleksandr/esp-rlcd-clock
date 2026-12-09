@@ -1,4 +1,5 @@
 #include "display_rlcd.h"
+#include "ui_style.h"
 #include "unity.h"
 
 #include <string.h>
@@ -234,4 +235,207 @@ TEST_CASE("display: FT3269 health FSM handles NOT_FOUND, 3-error threshold, and 
     ft3269_core_health_on_success(&snap, 0x69U);
     TEST_ASSERT_EQUAL(FT3269_STATE_OK, snap.touch_state);
     TEST_ASSERT_EQUAL_UINT32(0U, snap.touch_consecutive_errors);
+}
+
+static uint32_t count_pixels_in_rect(const display_canvas_t *c,
+                                     int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t color)
+{
+    uint32_t cnt = 0U;
+    for (int32_t y = y0; y <= y1; ++y) {
+        for (int32_t x = x0; x <= x1; ++x) {
+            if (st7305_canvas_get_pixel(c, x, y) == color) {
+                ++cnt;
+            }
+        }
+    }
+    return cnt;
+}
+
+static void init_nominal_swiss_view(display_view_data_t *d)
+{
+    memset(d, 0, sizeof(*d));
+    d->time_synced = true;
+    d->year = 2026U;
+    d->month = 12U;
+    d->day = 9U;
+    d->weekday = 3U; /* СЕРЕДА */
+    d->hour = 9U;
+    d->minute = 14U;
+    d->second = 0U;
+    d->sensor_valid = true;
+    d->indoor_temp_x10 = 225; /* 22.5° */
+    d->indoor_rh_x10 = 480U;  /* 48% */
+    d->location_configured = true;
+    snprintf(d->location_name, sizeof(d->location_name), "Вінниця");
+    d->wifi_state = WIFI_FSM_CONNECTED_STA;
+    d->sta_connected = true;
+    d->internet_available = true;
+}
+
+TEST_CASE("display: Swiss RLCD home screen 5-zone geometry, colon, uppercase, and >=75% light area", "[display]")
+{
+    display_canvas_t c;
+    st7305_canvas_init(&c, s_test_fb, sizeof(s_test_fb));
+
+    /* UTF-8 uppercase helper */
+    TEST_ASSERT_EQUAL_HEX32(0x005AU, display_utf8_to_upper_cp(0x007AU)); /* z -> Z */
+    TEST_ASSERT_EQUAL_HEX32(0x0410U, display_utf8_to_upper_cp(0x0430U)); /* а -> А */
+    TEST_ASSERT_EQUAL_HEX32(0x0404U, display_utf8_to_upper_cp(0x0454U)); /* є -> Є */
+    TEST_ASSERT_EQUAL_HEX32(0x0406U, display_utf8_to_upper_cp(0x0456U)); /* і -> І */
+    TEST_ASSERT_EQUAL_HEX32(0x0407U, display_utf8_to_upper_cp(0x0457U)); /* ї -> Ї */
+    TEST_ASSERT_EQUAL_HEX32(0x0490U, display_utf8_to_upper_cp(0x0491U)); /* ґ -> Ґ */
+
+    display_view_data_t d;
+    init_nominal_swiss_view(&d);
+    display_ui_render(&c, DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d);
+
+    /* 1. Inverted status bar (0, 0, 400x24) */
+    TEST_ASSERT_EQUAL(DISPLAY_COLOR_BLACK, st7305_canvas_get_pixel(&c, 0, 0));
+    TEST_ASSERT_EQUAL(DISPLAY_COLOR_BLACK, st7305_canvas_get_pixel(&c, 399, 23));
+    TEST_ASSERT_EQUAL(DISPLAY_COLOR_WHITE, st7305_canvas_get_pixel(&c, 0, 24));
+    TEST_ASSERT_EQUAL(DISPLAY_COLOR_WHITE, st7305_canvas_get_pixel(&c, 399, 24));
+    /* Status bar must contain white text & Wi-Fi icon pixels */
+    TEST_ASSERT_GREATER_THAN_UINT32(20U, count_pixels_in_rect(&c, UI_STATUS_WIFI_X, UI_STATUS_WIFI_Y,
+                                                              UI_STATUS_WIFI_X + UI_STATUS_WIFI_W - 1,
+                                                              UI_STATUS_WIFI_Y + UI_STATUS_WIFI_H - 1,
+                                                              DISPLAY_COLOR_WHITE));
+
+    /* 2. Date row has dark text on light background on left and right */
+    TEST_ASSERT_GREATER_THAN_UINT32(20U, count_pixels_in_rect(&c, UI_CONTENT_PAD_X, UI_DATE_ROW_Y,
+                                                              140, UI_DIVIDER_Y - 1, DISPLAY_COLOR_BLACK));
+    TEST_ASSERT_GREATER_THAN_UINT32(40U, count_pixels_in_rect(&c, 220, UI_DATE_ROW_Y,
+                                                              UI_HUM_ICON_RIGHT_X, UI_DIVIDER_Y - 1, DISPLAY_COLOR_BLACK));
+
+    /* 3. Single 2px divider line at y=56..57 with 16px clean margins */
+    for (int32_t x = 0; x < UI_SCREEN_W; ++x) {
+        uint8_t expected = (x >= UI_DIVIDER_X1 && x < UI_DIVIDER_X2) ? DISPLAY_COLOR_BLACK : DISPLAY_COLOR_WHITE;
+        TEST_ASSERT_EQUAL(expected, st7305_canvas_get_pixel(&c, x, UI_DIVIDER_Y));
+        TEST_ASSERT_EQUAL(expected, st7305_canvas_get_pixel(&c, x, UI_DIVIDER_Y + 1));
+    }
+
+    /* 4. Hero clock zone (112px centered) & static rounded-square colon (14x14, gap=24) */
+    int32_t clock_y = UI_CLOCK_CENTER_Y - (UI_CLOCK_FONT_H / 2);
+    int32_t colon_top_y = clock_y + ((UI_CLOCK_FONT_H - ((UI_CLOCK_COLON_SIZE * 2) + UI_CLOCK_COLON_GAP)) / 2);
+    int32_t colon_bot_y = colon_top_y + UI_CLOCK_COLON_SIZE + UI_CLOCK_COLON_GAP;
+    /* Rounded corners of 14x14 colon squares are cut, centers are black, 24px gap between is white */
+    TEST_ASSERT_EQUAL(DISPLAY_COLOR_BLACK, st7305_canvas_get_pixel(&c, UI_CLOCK_CENTER_X, colon_top_y + 7));
+    TEST_ASSERT_EQUAL(DISPLAY_COLOR_WHITE, st7305_canvas_get_pixel(&c, UI_CLOCK_CENTER_X, colon_top_y + UI_CLOCK_COLON_SIZE + 12));
+    TEST_ASSERT_EQUAL(DISPLAY_COLOR_BLACK, st7305_canvas_get_pixel(&c, UI_CLOCK_CENTER_X, colon_bot_y + 7));
+
+    /* 5. Bottom sensor zone has thermometer + 22.5° on left and 48% + droplet on right */
+    TEST_ASSERT_GREATER_THAN_UINT32(80U, count_pixels_in_rect(&c, UI_TEMP_ICON_X, UI_SENSOR_ZONE_Y,
+                                                              UI_TEMP_ICON_X + 21, 299, DISPLAY_COLOR_BLACK));
+    TEST_ASSERT_GREATER_THAN_UINT32(200U, count_pixels_in_rect(&c, UI_TEMP_TEXT_X, UI_SENSOR_ZONE_Y,
+                                                               190, 299, DISPLAY_COLOR_BLACK));
+    TEST_ASSERT_GREATER_THAN_UINT32(80U, count_pixels_in_rect(&c, UI_HUM_ICON_RIGHT_X - 28, UI_SENSOR_ZONE_Y,
+                                                              UI_HUM_ICON_RIGHT_X, 299, DISPLAY_COLOR_BLACK));
+
+    /* SC-002: >=75% of 400x300 (120000 px) must remain light (white) */
+    uint32_t white_px = count_pixels_in_rect(&c, 0, 0, UI_SCREEN_W - 1, UI_SCREEN_H - 1, DISPLAY_COLOR_WHITE);
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(90000U, white_px);
+}
+
+TEST_CASE("display: Swiss RLCD home screen fallback states, Wi-Fi off, SoftAP, and edge bounds", "[display]")
+{
+    display_canvas_t c;
+    st7305_canvas_init(&c, s_test_fb, sizeof(s_test_fb));
+
+    display_view_data_t d;
+    init_nominal_swiss_view(&d);
+    display_ui_render(&c, DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d);
+
+    /* Capture Wi-Fi OK icon signature inside status bar */
+    uint8_t wifi_ok_buf[DISPLAY_FB_SIZE];
+    memcpy(wifi_ok_buf, s_test_fb, sizeof(wifi_ok_buf));
+
+    /* Disconnected Wi-Fi + SoftAP + unconfigured location */
+    d.sta_connected = false;
+    d.wifi_state = WIFI_FSM_AP_PROVISIONING_MODE;
+    d.location_configured = false;
+    display_ui_render(&c, DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d);
+
+    /* Wi-Fi icon area must differ from connected state (crossed-out icon) */
+    display_canvas_t c_ok;
+    st7305_canvas_init(&c_ok, wifi_ok_buf, sizeof(wifi_ok_buf));
+    uint32_t diff_cnt = 0U;
+    for (int32_t y = UI_STATUS_WIFI_Y; y < UI_STATUS_WIFI_Y + UI_STATUS_WIFI_H; ++y) {
+        for (int32_t x = UI_STATUS_WIFI_X; x < UI_STATUS_WIFI_X + UI_STATUS_WIFI_W; ++x) {
+            if (st7305_canvas_get_pixel(&c, x, y) != st7305_canvas_get_pixel(&c_ok, x, y)) {
+                ++diff_cnt;
+            }
+        }
+    }
+    TEST_ASSERT_GREATER_THAN_UINT32(5U, diff_cnt);
+
+    /* Very long Ukrainian city name must clip cleanly before Wi-Fi icon */
+    d.wifi_state = WIFI_FSM_CONNECTED_STA;
+    d.sta_connected = true;
+    d.location_configured = true;
+    snprintf(d.location_name, sizeof(d.location_name), "Кам'янець-Подільський, Хмельницька");
+    display_ui_render(&c, DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d);
+    /* Gap columns 361..367 inside status bar must stay solid black (no text bleed into Wi-Fi icon) */
+    TEST_ASSERT_EQUAL_UINT32(0U, count_pixels_in_rect(&c, 361, 0, 367, UI_STATUS_BAR_H - 1, DISPLAY_COLOR_WHITE));
+
+    /* Unsynced time & missing sensor (--:--, --.-°, --%) */
+    d.time_synced = false;
+    d.sensor_valid = false;
+    display_ui_render(&c, DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d);
+    /* Divider intact and dashes visible in clock center line */
+    TEST_ASSERT_GREATER_THAN_UINT32(50U, count_pixels_in_rect(&c, 40, UI_CLOCK_CENTER_Y - 12,
+                                                              360, UI_CLOCK_CENTER_Y + 12, DISPLAY_COLOR_BLACK));
+    /* Thermometer and droplet outline icons remain visible even when sensor is invalid */
+    TEST_ASSERT_GREATER_THAN_UINT32(80U, count_pixels_in_rect(&c, UI_TEMP_ICON_X, UI_SENSOR_ZONE_Y,
+                                                              UI_TEMP_ICON_X + 21, 299, DISPLAY_COLOR_BLACK));
+    TEST_ASSERT_GREATER_THAN_UINT32(80U, count_pixels_in_rect(&c, UI_HUM_ICON_RIGHT_X - 28, UI_SENSOR_ZONE_Y,
+                                                              UI_HUM_ICON_RIGHT_X, 299, DISPLAY_COLOR_BLACK));
+
+    /* Worst-case boundary values: -10.5° and 100% plus longest weekday/month ("ПОНЕДІЛОК", "28 ЛИСТОПАДА 2026") */
+    d.time_synced = true;
+    d.weekday = 1U;
+    d.day = 28U;
+    d.month = 11U;
+    d.year = 2026U;
+    d.sensor_valid = true;
+    d.indoor_temp_x10 = -105;
+    d.indoor_rh_x10 = 1000U;
+    display_ui_render(&c, DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d);
+    /* Clean separation gap between left temp (-10.5°) and right humidity (100%) in x=204..211 */
+    TEST_ASSERT_EQUAL_UINT32(0U, count_pixels_in_rect(&c, 204, UI_SENSOR_ZONE_Y, 211, 299, DISPLAY_COLOR_BLACK));
+    /* Clean separation gap between weekday ("ПОНЕДІЛОК") and date ("28 ЛИСТОПАДА 2026") in x=144..165 */
+    TEST_ASSERT_EQUAL_UINT32(0U, count_pixels_in_rect(&c, 144, UI_DATE_ROW_Y, 165, UI_DIVIDER_Y - 1, DISPLAY_COLOR_BLACK));
+}
+
+TEST_CASE("display: Swiss RLCD home signature ignores outdoor weather and tenths RH jitter", "[display]")
+{
+    display_view_data_t d;
+    init_nominal_swiss_view(&d);
+    d.indoor_rh_x10 = 482U; /* rounds to 48% */
+
+    uint32_t sig_base = display_ui_compute_signature(DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d);
+
+    /* Outdoor weather updates and tenths-only RH jitter (482 -> 484, still 48%) must NOT dirty Home screen */
+    d.weather_has_data = true;
+    d.weather_validity = WEATHER_VALIDITY_VALID;
+    d.weather_syncing = true;
+    d.has_current = true;
+    d.current.temp_x10 = -35;
+    d.strip_count = 4U;
+    d.indoor_rh_x10 = 484U;
+    d.internet_available = false;
+    d.sensor_low_voltage = true;
+    TEST_ASSERT_EQUAL_HEX32(sig_base, display_ui_compute_signature(DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d));
+
+    /* Rounded RH change (484 -> 486 = 49%) MUST dirty Home screen */
+    d.indoor_rh_x10 = 486U;
+    uint32_t sig_rh = display_ui_compute_signature(DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d);
+    TEST_ASSERT_NOT_EQUAL(sig_base, sig_rh);
+
+    /* Wi-Fi connection change MUST dirty Home screen */
+    d.sta_connected = false;
+    uint32_t sig_wifi = display_ui_compute_signature(DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d);
+    TEST_ASSERT_NOT_EQUAL(sig_rh, sig_wifi);
+
+    /* Location name change MUST dirty Home screen */
+    snprintf(d.location_name, sizeof(d.location_name), "Київ");
+    TEST_ASSERT_NOT_EQUAL(sig_wifi, display_ui_compute_signature(DISPLAY_SCREEN_MAIN, DISPLAY_TEST_NONE, &d));
 }
