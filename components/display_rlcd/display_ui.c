@@ -1,4 +1,6 @@
 #include "display_rlcd.h"
+#include "display_fonts_priv.h"
+#include "ui_style.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -55,35 +57,33 @@ uint32_t display_ui_compute_signature(display_screen_t screen,
     }
 
     if (screen == DISPLAY_SCREEN_MAIN) {
-        /* Exclude seconds, uptime, and heap so Main screen refreshes only on real visual change */
+        /* Exclude seconds, uptime, heap, and outdoor weather so Home screen refreshes only on real visual change */
         h = fnv_u32(h, d->time_synced ? 1U : 0U);
-        h = fnv_u32(h, d->year);
-        h = fnv_u32(h, d->month);
-        h = fnv_u32(h, d->day);
-        h = fnv_u32(h, d->weekday);
-        h = fnv_u32(h, d->hour);
-        h = fnv_u32(h, d->minute);
-        h = fnv_u32(h, (uint32_t)d->sensor_state);
-        h = fnv_u32(h, d->sensor_valid ? 1U : 0U);
-        h = fnv_u32(h, (uint32_t)(int32_t)d->indoor_temp_x10);
-        h = fnv_u32(h, d->indoor_rh_x10);
-        h = fnv_u32(h, d->sensor_low_voltage ? 1U : 0U);
-        h = fnv_u32(h, d->location_configured ? 1U : 0U);
-        h = fnv_str(h, d->location_name);
-        h = fnv_u32(h, (uint32_t)d->weather_validity);
-        h = fnv_u32(h, d->weather_has_data ? 1U : 0U);
-        h = fnv_u32(h, d->weather_syncing ? 1U : 0U);
-        h = fnv_u32(h, d->has_current ? 1U : 0U);
-        if (d->has_current) {
-            h = fnv_bytes(h, &d->current, sizeof(d->current));
+        if (d->time_synced) {
+            h = fnv_u32(h, d->year);
+            h = fnv_u32(h, d->month);
+            h = fnv_u32(h, d->day);
+            h = fnv_u32(h, d->weekday);
+            h = fnv_u32(h, d->hour);
+            h = fnv_u32(h, d->minute);
         }
-        h = fnv_u32(h, d->strip_count);
-        for (uint8_t i = 0U; i < d->strip_count && i < DISPLAY_STRIP_SLOTS; ++i) {
-            h = fnv_bytes(h, &d->strip[i], sizeof(d->strip[i]));
+        h = fnv_u32(h, d->sensor_valid ? 1U : 0U);
+        if (d->sensor_valid) {
+            uint32_t rh_pct = ((uint32_t)d->indoor_rh_x10 + 5U) / 10U;
+            if (rh_pct > 100U) {
+                rh_pct = 100U;
+            }
+            h = fnv_u32(h, (uint32_t)(int32_t)d->indoor_temp_x10);
+            h = fnv_u32(h, rh_pct);
         }
         h = fnv_u32(h, (uint32_t)d->wifi_state);
         h = fnv_u32(h, d->sta_connected ? 1U : 0U);
-        h = fnv_u32(h, d->internet_available ? 1U : 0U);
+        if (d->wifi_state != WIFI_FSM_AP_PROVISIONING_MODE) {
+            h = fnv_u32(h, d->location_configured ? 1U : 0U);
+            if (d->location_configured) {
+                h = fnv_str(h, d->location_name);
+            }
+        }
         return h;
     }
 
@@ -129,12 +129,12 @@ uint32_t display_ui_compute_signature(display_screen_t screen,
 /* -------------------------------------------------------------------------
  * Ukrainian date/temperature formatting helpers
  * ------------------------------------------------------------------------- */
-static const char *uk_weekday_name(uint8_t wd)
+static const char *uk_weekday_upper(uint8_t wd)
 {
     static const char *const names[7] = {
-        "Неділя", "Понеділок", "Вівторок", "Середа", "Четвер", "П'ятниця", "Субота"
+        "НЕДІЛЯ", "ПОНЕДІЛОК", "ВІВТОРОК", "СЕРЕДА", "ЧЕТВЕР", "П'ЯТНИЦЯ", "СУБОТА"
     };
-    return (wd < 7U) ? names[wd] : "—";
+    return (wd < 7U) ? names[wd] : "---";
 }
 
 static const char *uk_weekday_short(uint8_t wd)
@@ -143,13 +143,13 @@ static const char *uk_weekday_short(uint8_t wd)
     return (wd < 7U) ? names[wd] : "--";
 }
 
-static const char *uk_month_genitive(uint8_t m)
+static const char *uk_month_genitive_upper(uint8_t m)
 {
     static const char *const names[12] = {
-        "січ.", "лют.", "бер.", "квіт.", "трав.", "черв.",
-        "лип.", "серп.", "вер.", "жовт.", "лист.", "груд."
+        "СІЧНЯ", "ЛЮТОГО", "БЕРЕЗНЯ", "КВІТНЯ", "ТРАВНЯ", "ЧЕРВНЯ",
+        "ЛИПНЯ", "СЕРПНЯ", "ВЕРЕСНЯ", "ЖОВТНЯ", "ЛИСТОПАДА", "ГРУДНЯ"
     };
-    return (m >= 1U && m <= 12U) ? names[m - 1U] : "—";
+    return (m >= 1U && m <= 12U) ? names[m - 1U] : "---";
 }
 
 static void format_temp_x10(int16_t t_x10, char *out, size_t out_sz, bool with_unit)
@@ -182,145 +182,117 @@ static void draw_header_bar(display_canvas_t *c, const char *left_text, const ch
 }
 
 /* -------------------------------------------------------------------------
- * Screen 1: Main Clock Dashboard (FR-005)
+ * Screen 1: Swiss RLCD Home Screen (400x300, specs/007-swiss-rlcd-home-screen)
  * ------------------------------------------------------------------------- */
 static void render_screen_main(display_canvas_t *c, const display_view_data_t *d)
 {
     st7305_canvas_clear(c, 0x00U);
 
-    /* Top header bar: Location + Wi-Fi/sync badge */
-    const char *loc_title = d->location_configured ? d->location_name : "Локацію не задано";
-    char net_badge[32];
-    if (d->sta_connected) {
-        snprintf(net_badge, sizeof(net_badge), "%s%s",
-                 d->internet_available ? "Wi-Fi OK" : "Wi-Fi LAN",
-                 d->weather_syncing ? " *" : "");
-    } else if (d->wifi_state == WIFI_FSM_AP_PROVISIONING_MODE) {
-        snprintf(net_badge, sizeof(net_badge), "AP 192.168.4.1");
-    } else {
-        snprintf(net_badge, sizeof(net_badge), "Офлайн");
-    }
-    draw_header_bar(c, loc_title, net_badge);
+    /* 1. Inverted top status bar (0, 0, 400x24) */
+    st7305_canvas_fill_rect(c, 0, UI_STATUS_BAR_Y, UI_SCREEN_W, UI_STATUS_BAR_H, DISPLAY_COLOR_BLACK);
 
-    /* Left hero: Large Clock HH:MM (y=30..86) + Ukrainian Date (y=94..108) */
+    const display_icon_1bpp_t *wifi_icon = display_fonts_get_swiss_icon(
+        d->sta_connected ? DISPLAY_SWISS_ICON_WIFI_OK : DISPLAY_SWISS_ICON_WIFI_OFF);
+    if (wifi_icon != NULL) {
+        display_gfx_draw_bitmap_1bpp(c, UI_STATUS_WIFI_X, UI_STATUS_WIFI_Y,
+                                     wifi_icon->width, wifi_icon->height,
+                                     wifi_icon->bitmap, DISPLAY_COLOR_WHITE);
+    }
+
+    const char *status_text = "ЛОКАЦІЯ НЕ ЗАДАНА";
+    if (d->wifi_state == WIFI_FSM_AP_PROVISIONING_MODE) {
+        status_text = "AP: НАЛАШТУВАННЯ";
+    } else if (d->location_configured && d->location_name[0] != '\0') {
+        status_text = d->location_name;
+    }
+    int32_t status_max_w = UI_STATUS_WIFI_X - UI_STATUS_CITY_X - 8;
+    display_gfx_draw_text_upper_clipped(c, UI_STATUS_CITY_X, UI_STATUS_CITY_Y,
+                                        status_max_w, DISPLAY_FONT_SWISS_STATUS,
+                                        status_text, DISPLAY_COLOR_WHITE);
+
+    /* 2. Date row (0, 24, 400x32) */
+    const char *weekday_text = "НЕ СИНХРОНІЗОВАНО";
+    char date_right[36];
+    if (d->time_synced) {
+        weekday_text = uk_weekday_upper(d->weekday);
+        snprintf(date_right, sizeof(date_right), "%02u %s %04u",
+                 (unsigned)d->day, uk_month_genitive_upper(d->month), (unsigned)d->year);
+    } else {
+        snprintf(date_right, sizeof(date_right), "-- --- ----");
+    }
+
+    int32_t date_right_w = display_gfx_measure_text(DISPLAY_FONT_SWISS_DATE, date_right);
+    int32_t date_right_x = UI_HUM_ICON_RIGHT_X - date_right_w;
+    int32_t date_left_max_w = date_right_x - UI_CONTENT_PAD_X - 8;
+    if (date_left_max_w > 0) {
+        display_gfx_draw_text_upper_clipped(c, UI_CONTENT_PAD_X, UI_DATE_TEXT_Y,
+                                            date_left_max_w, DISPLAY_FONT_SWISS_DATE,
+                                            weekday_text, DISPLAY_COLOR_BLACK);
+    }
+    display_gfx_draw_text(c, date_right_x, UI_DATE_TEXT_Y,
+                          DISPLAY_FONT_SWISS_DATE, date_right, DISPLAY_COLOR_BLACK);
+
+    /* 3. Single 2px horizontal divider (16, 56, 368x2) */
+    st7305_canvas_fill_rect(c, UI_DIVIDER_X1, UI_DIVIDER_Y,
+                            UI_DIVIDER_X2 - UI_DIVIDER_X1, UI_STROKE_W, DISPLAY_COLOR_BLACK);
+
+    /* 4. Main Hero Clock zone (0, 58, 400x158) */
     char time_buf[8];
     if (d->time_synced) {
         snprintf(time_buf, sizeof(time_buf), "%02u:%02u", (unsigned)d->hour, (unsigned)d->minute);
     } else {
         snprintf(time_buf, sizeof(time_buf), "--:--");
     }
-    display_gfx_draw_text(c, 12, 30, DISPLAY_FONT_CLOCK_LG, time_buf, DISPLAY_COLOR_BLACK);
+    int32_t clock_w = display_gfx_measure_text(DISPLAY_FONT_SWISS_CLOCK, time_buf);
+    int32_t clock_x = UI_CLOCK_CENTER_X - (clock_w / 2);
+    int32_t clock_y = UI_CLOCK_CENTER_Y - (UI_CLOCK_FONT_H / 2);
+    display_gfx_draw_text(c, clock_x, clock_y, DISPLAY_FONT_SWISS_CLOCK, time_buf, DISPLAY_COLOR_BLACK);
 
-    char date_buf[48];
-    if (d->time_synced) {
-        snprintf(date_buf, sizeof(date_buf), "%s, %u %s %u",
-                 uk_weekday_name(d->weekday), (unsigned)d->day,
-                 uk_month_genitive(d->month), (unsigned)d->year);
-    } else {
-        snprintf(date_buf, sizeof(date_buf), "Час не синхронізовано");
-    }
-    display_gfx_draw_text_clipped(c, 12, 95, 200, DISPLAY_FONT_SMALL, date_buf, DISPLAY_COLOR_BLACK);
+    /* 5. Bottom indoor sensor zone (0, 216, 400x84) */
+    const display_bitmap_font_t *sensor_font = display_fonts_get_swiss_font(DISPLAY_FONT_SWISS_SENSOR);
+    int32_t sensor_font_h = (sensor_font != NULL && sensor_font->line_height > 0U)
+                                ? (int32_t)sensor_font->line_height
+                                : UI_SENSOR_FONT_H;
+    int32_t sensor_y = UI_SENSOR_BASELINE_Y - sensor_font_h;
 
-    /* Right top card: Indoor Climate (HDC1080) x=218..392, y=28..112 */
-    display_gfx_draw_rect(c, 218, 28, 174, 84, DISPLAY_COLOR_BLACK);
-    st7305_canvas_fill_rect(c, 218, 28, 174, 16, DISPLAY_COLOR_BLACK);
-    display_gfx_draw_text(c, 224, 30, DISPLAY_FONT_SMALL, "КІМНАТА (HDC1080)", DISPLAY_COLOR_WHITE);
-
-    char in_t[16];
-    char in_rh[16];
+    char temp_buf[16];
+    char hum_buf[16];
     if (d->sensor_valid) {
-        format_temp_x10(d->indoor_temp_x10, in_t, sizeof(in_t), true);
-        snprintf(in_rh, sizeof(in_rh), "%u.%u%%",
-                 (unsigned)(d->indoor_rh_x10 / 10U), (unsigned)(d->indoor_rh_x10 % 10U));
-    } else {
-        snprintf(in_t, sizeof(in_t), "--.-°C");
-        snprintf(in_rh, sizeof(in_rh), "--.-%%");
-    }
-    display_gfx_draw_text(c, 226, 48, DISPLAY_FONT_MEDIUM, in_t, DISPLAY_COLOR_BLACK);
-    display_gfx_draw_text(c, 226, 76, DISPLAY_FONT_MEDIUM, in_rh, DISPLAY_COLOR_BLACK);
-    if (d->sensor_valid && d->sensor_low_voltage) {
-        display_gfx_draw_text(c, 336, 96, DISPLAY_FONT_SMALL, "<2.8В!", DISPLAY_COLOR_BLACK);
-    } else if (!d->sensor_valid) {
-        display_gfx_draw_text_clipped(c, 326, 96, 62, DISPLAY_FONT_SMALL, "Немає", DISPLAY_COLOR_BLACK);
-    }
-
-    /* Horizontal divider above Outdoor Weather */
-    st7305_canvas_fill_rect(c, 8, 118, 384, 2, DISPLAY_COLOR_BLACK);
-
-    /* Middle band: Outdoor Current Weather (y=124..204) */
-    display_gfx_draw_text(c, 10, 124, DISPLAY_FONT_SMALL, "НА ВУЛИЦІ", DISPLAY_COLOR_BLACK);
-
-    if (d->weather_has_data && d->has_current &&
-        d->weather_validity == WEATHER_VALIDITY_VALID) {
-        const weather_hourly_point_t *cur = &d->current;
-        display_gfx_draw_wmo_icon(c, 12, 144, cur->weather_code, cur->is_day != 0U, true);
-
-        char out_t[16];
-        format_temp_x10(cur->temp_x10, out_t, sizeof(out_t), true);
-        display_gfx_draw_text(c, 54, 144, DISPLAY_FONT_MEDIUM, out_t, DISPLAY_COLOR_BLACK);
-
-        const char *desc = weather_time_wmo_to_uk_str(cur->weather_code);
-        display_gfx_draw_text_clipped(c, 54, 174, 155, DISPLAY_FONT_SMALL, desc, DISPLAY_COLOR_BLACK);
-
-        char app_t[16];
-        format_temp_x10(cur->apparent_temp_x10, app_t, sizeof(app_t), true);
-        char line1[40];
-        char line2[40];
-        char line3[40];
-        snprintf(line1, sizeof(line1), "Відч.: %s", app_t);
-        snprintf(line2, sizeof(line2), "Вітер: %u.%u км/г",
-                 (unsigned)(cur->wind_speed_x10 / 10U), (unsigned)(cur->wind_speed_x10 % 10U));
-        snprintf(line3, sizeof(line3), "Вол.: %u%%  Тиск: %u",
-                 (unsigned)cur->humidity_pct, (unsigned)(cur->pressure_x10 / 10U));
-
-        display_gfx_draw_text_clipped(c, 218, 134, 174, DISPLAY_FONT_SMALL, line1, DISPLAY_COLOR_BLACK);
-        display_gfx_draw_text_clipped(c, 218, 154, 174, DISPLAY_FONT_SMALL, line2, DISPLAY_COLOR_BLACK);
-        display_gfx_draw_text_clipped(c, 218, 174, 174, DISPLAY_FONT_SMALL, line3, DISPLAY_COLOR_BLACK);
-    } else {
-        const char *wmsg = "Очікування прогнозу погоди...";
-        if (!d->location_configured) {
-            wmsg = "Локацію не задано (веб-інтерфейс)";
-        } else if (d->weather_validity == WEATHER_VALIDITY_EXPIRED) {
-            wmsg = "Прогноз застарів — очікування мережі";
+        format_temp_x10(d->indoor_temp_x10, temp_buf, sizeof(temp_buf), false);
+        uint32_t rh_pct = ((uint32_t)d->indoor_rh_x10 + 5U) / 10U;
+        if (rh_pct > 100U) {
+            rh_pct = 100U;
         }
-        display_gfx_draw_text(c, 12, 148, DISPLAY_FONT_MEDIUM, "--.-°C", DISPLAY_COLOR_BLACK);
-        display_gfx_draw_text_clipped(c, 136, 156, 254, DISPLAY_FONT_SMALL, wmsg, DISPLAY_COLOR_BLACK);
-    }
-
-    /* Horizontal divider above Forecast Strip */
-    st7305_canvas_fill_rect(c, 8, 206, 384, 1, DISPLAY_COLOR_BLACK);
-
-    /* Bottom band: 4 upcoming forecast slots (+3h, +6h, +9h, +12h) y=210..294 */
-    if (d->strip_count > 0U && d->weather_validity == WEATHER_VALIDITY_VALID) {
-        const int32_t col_w = 96;
-        for (uint8_t i = 0U; i < d->strip_count && i < DISPLAY_STRIP_SLOTS; ++i) {
-            const display_forecast_slot_t *s = &d->strip[i];
-            int32_t bx = 8 + (int32_t)i * col_w;
-            if (i > 0U) {
-                st7305_canvas_fill_rect(c, bx, 212, 1, 80, DISPLAY_COLOR_BLACK);
-            }
-
-            char hr[8];
-            snprintf(hr, sizeof(hr), "%02u:00", (unsigned)s->hour_local);
-            display_gfx_draw_text(c, bx + 22, 214, DISPLAY_FONT_SMALL, hr, DISPLAY_COLOR_BLACK);
-            display_gfx_draw_wmo_icon(c, bx + 38, 230, s->weather_code, s->is_day != 0U, false);
-
-            char st[12];
-            format_temp_int(s->temp_x10, st, sizeof(st));
-            display_gfx_draw_text(c, bx + 10, 254, DISPLAY_FONT_SMALL, st, DISPLAY_COLOR_BLACK);
-
-            char pp[12];
-            snprintf(pp, sizeof(pp), "%u%%", (unsigned)s->precip_prob_pct);
-            display_gfx_draw_text(c, bx + 54, 254, DISPLAY_FONT_SMALL, pp, DISPLAY_COLOR_BLACK);
-
-            char step[8];
-            snprintf(step, sizeof(step), "+%uг", (unsigned)((i + 1U) * 3U));
-            display_gfx_draw_text(c, bx + 30, 274, DISPLAY_FONT_SMALL, step, DISPLAY_COLOR_BLACK);
-        }
+        snprintf(hum_buf, sizeof(hum_buf), "%u%%", (unsigned)rh_pct);
     } else {
-        display_gfx_draw_text(c, 12, 242, DISPLAY_FONT_SMALL,
-                              "Найближчий прогноз (+3/+6/+9/+12г): немає даних", DISPLAY_COLOR_BLACK);
+        snprintf(temp_buf, sizeof(temp_buf), "--.-°");
+        snprintf(hum_buf, sizeof(hum_buf), "--%%");
     }
+
+    const display_icon_1bpp_t *therm_icon = display_fonts_get_swiss_icon(DISPLAY_SWISS_ICON_THERMOMETER);
+    int32_t temp_text_x = UI_TEMP_TEXT_X;
+    if (therm_icon != NULL) {
+        int32_t therm_y = sensor_y + ((sensor_font_h - (int32_t)therm_icon->height) / 2);
+        display_gfx_draw_bitmap_1bpp(c, UI_TEMP_ICON_X, therm_y,
+                                     therm_icon->width, therm_icon->height,
+                                     therm_icon->bitmap, DISPLAY_COLOR_BLACK);
+        temp_text_x = UI_TEMP_ICON_X + (int32_t)therm_icon->width + UI_SENSOR_ICON_GAP;
+    }
+    display_gfx_draw_text(c, temp_text_x, sensor_y, DISPLAY_FONT_SWISS_SENSOR, temp_buf, DISPLAY_COLOR_BLACK);
+
+    const display_icon_1bpp_t *drop_icon = display_fonts_get_swiss_icon(DISPLAY_SWISS_ICON_DROPLET);
+    int32_t hum_w = display_gfx_measure_text(DISPLAY_FONT_SWISS_SENSOR, hum_buf);
+    int32_t hum_right_edge = UI_HUM_TEXT_RIGHT_X;
+    if (drop_icon != NULL) {
+        int32_t drop_x = UI_HUM_ICON_RIGHT_X - (int32_t)drop_icon->width;
+        int32_t drop_y = sensor_y + ((sensor_font_h - (int32_t)drop_icon->height) / 2);
+        display_gfx_draw_bitmap_1bpp(c, drop_x, drop_y,
+                                     drop_icon->width, drop_icon->height,
+                                     drop_icon->bitmap, DISPLAY_COLOR_BLACK);
+        hum_right_edge = drop_x - UI_SENSOR_ICON_GAP;
+    }
+    display_gfx_draw_text(c, hum_right_edge - hum_w, sensor_y,
+                          DISPLAY_FONT_SWISS_SENSOR, hum_buf, DISPLAY_COLOR_BLACK);
 }
 
 /* -------------------------------------------------------------------------
