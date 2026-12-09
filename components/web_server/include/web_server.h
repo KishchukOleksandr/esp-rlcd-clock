@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include "config_store.h"
+#include "display_rlcd.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -70,6 +71,15 @@ esp_err_t web_server_parse_location_json(const char *json_str,
  */
 esp_err_t web_server_extract_search_query(const char *query_str,
                                           char *out_query, size_t out_size);
+
+/**
+ * @brief Parse and validate a JSON payload for `POST /api/display/action` (exposed for unit testing).
+ *
+ * @param[in]  json_str  Null-terminated JSON string.
+ * @param[out] out_cmd   Output display command structure.
+ * @return ESP_OK if valid, ESP_ERR_INVALID_ARG otherwise.
+ */
+esp_err_t web_server_parse_display_action_json(const char *json_str, display_cmd_t *out_cmd);
 
 #ifdef __cplusplus
 }

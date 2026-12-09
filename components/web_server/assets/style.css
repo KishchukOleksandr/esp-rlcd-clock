@@ -645,3 +645,25 @@ select {
   background-color: var(--error-bg);
   color: var(--error-text);
 }
+
+/* Картка дисплея та сенсора Osptek YDP420HT004-V3 (006-osptek-ydp420-display) */
+.display-metric-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.display-section-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin: 10px 0 6px;
+}
+
+.display-actions-grid,
+.display-tests-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}

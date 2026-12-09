@@ -4,6 +4,7 @@
 #include <string.h>
 #include "cJSON.h"
 #include "config_store.h"
+#include "display_rlcd.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -99,6 +100,86 @@ esp_err_t web_server_parse_ap_password_json(const char *json_str,
 
     cJSON_Delete(root);
     return ESP_OK;
+}
+
+esp_err_t web_server_parse_display_action_json(const char *json_str, display_cmd_t *out_cmd)
+{
+    if (json_str == NULL || out_cmd == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    cJSON *root = cJSON_Parse(json_str);
+    if (root == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    const cJSON *action_item = cJSON_GetObjectItemCaseSensitive(root, "action");
+    if (!cJSON_IsString(action_item) || action_item->valuestring == NULL) {
+        cJSON_Delete(root);
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    const char *act = action_item->valuestring;
+    memset(out_cmd, 0, sizeof(*out_cmd));
+    esp_err_t res = ESP_OK;
+
+    if (strcmp(act, "refresh") == 0) {
+        out_cmd->type = DISPLAY_CMD_REFRESH;
+    } else if (strcmp(act, "sleep") == 0) {
+        out_cmd->type = DISPLAY_CMD_SLEEP;
+    } else if (strcmp(act, "wake") == 0) {
+        out_cmd->type = DISPLAY_CMD_WAKE;
+    } else if (strcmp(act, "reinit") == 0) {
+        out_cmd->type = DISPLAY_CMD_REINIT;
+    } else if (strcmp(act, "exit_test") == 0) {
+        out_cmd->type = DISPLAY_CMD_EXIT_TEST;
+    } else if (strcmp(act, "screen") == 0) {
+        const cJSON *scr_item = cJSON_GetObjectItemCaseSensitive(root, "screen");
+        if (!cJSON_IsString(scr_item) || scr_item->valuestring == NULL) {
+            res = ESP_ERR_INVALID_ARG;
+        } else if (strcmp(scr_item->valuestring, "main") == 0) {
+            out_cmd->type = DISPLAY_CMD_SET_SCREEN;
+            out_cmd->screen = DISPLAY_SCREEN_MAIN;
+        } else if (strcmp(scr_item->valuestring, "forecast") == 0) {
+            out_cmd->type = DISPLAY_CMD_SET_SCREEN;
+            out_cmd->screen = DISPLAY_SCREEN_FORECAST;
+        } else if (strcmp(scr_item->valuestring, "system") == 0) {
+            out_cmd->type = DISPLAY_CMD_SET_SCREEN;
+            out_cmd->screen = DISPLAY_SCREEN_SYSTEM;
+        } else {
+            res = ESP_ERR_INVALID_ARG;
+        }
+    } else if (strcmp(act, "test") == 0) {
+        const cJSON *pat_item = cJSON_GetObjectItemCaseSensitive(root, "pattern");
+        if (!cJSON_IsString(pat_item) || pat_item->valuestring == NULL) {
+            res = ESP_ERR_INVALID_ARG;
+        } else if (strcmp(pat_item->valuestring, "white") == 0) {
+            out_cmd->type = DISPLAY_CMD_START_TEST;
+            out_cmd->pattern = DISPLAY_TEST_WHITE;
+        } else if (strcmp(pat_item->valuestring, "black") == 0) {
+            out_cmd->type = DISPLAY_CMD_START_TEST;
+            out_cmd->pattern = DISPLAY_TEST_BLACK;
+        } else if (strcmp(pat_item->valuestring, "border") == 0) {
+            out_cmd->type = DISPLAY_CMD_START_TEST;
+            out_cmd->pattern = DISPLAY_TEST_BORDER;
+        } else if (strcmp(pat_item->valuestring, "checker") == 0) {
+            out_cmd->type = DISPLAY_CMD_START_TEST;
+            out_cmd->pattern = DISPLAY_TEST_CHECKER;
+        } else if (strcmp(pat_item->valuestring, "text") == 0) {
+            out_cmd->type = DISPLAY_CMD_START_TEST;
+            out_cmd->pattern = DISPLAY_TEST_TEXT;
+        } else if (strcmp(pat_item->valuestring, "touch") == 0) {
+            out_cmd->type = DISPLAY_CMD_START_TEST;
+            out_cmd->pattern = DISPLAY_TEST_TOUCH;
+        } else {
+            res = ESP_ERR_INVALID_ARG;
+        }
+    } else {
+        res = ESP_ERR_INVALID_ARG;
+    }
+
+    cJSON_Delete(root);
+    return res;
 }
 
 esp_err_t web_server_parse_location_json(const char *json_str,
@@ -369,6 +450,53 @@ static esp_err_t handle_get_status(httpd_req_t *req)
         cJSON_AddNumberToObject(sens_obj, "err_count", (double)sens.err_count);
         cJSON_AddStringToObject(sens_obj, "manufacturer_id", manuf_hex);
         cJSON_AddStringToObject(sens_obj, "device_id", dev_hex);
+    }
+
+    display_status_snapshot_t dsp = {0};
+    display_rlcd_get_status(&dsp);
+    cJSON *dsp_obj = cJSON_AddObjectToObject(root, "display");
+    if (dsp_obj != NULL) {
+        char last_ref_iso[24] = "";
+        if (dsp.last_refresh_utc_epoch > 0) {
+            weather_time_format_local_iso(dsp.last_refresh_utc_epoch, eff_off,
+                                          true, 'T', last_ref_iso, sizeof(last_ref_iso));
+        }
+        cJSON_AddStringToObject(dsp_obj, "model", "Osptek YDP420HT004-V3");
+        cJSON_AddStringToObject(dsp_obj, "state", display_state_to_str(dsp.state));
+        cJSON_AddStringToObject(dsp_obj, "state_label", display_state_to_uk_str(dsp.state, dsp.power_mode));
+        cJSON_AddStringToObject(dsp_obj, "power_mode", display_power_mode_to_str(dsp.power_mode));
+        cJSON_AddNumberToObject(dsp_obj, "width", dsp.width);
+        cJSON_AddNumberToObject(dsp_obj, "height", dsp.height);
+        cJSON_AddStringToObject(dsp_obj, "orientation", "landscape");
+        cJSON_AddStringToObject(dsp_obj, "active_screen", display_screen_to_str(dsp.active_screen));
+        cJSON_AddStringToObject(dsp_obj, "active_screen_label", display_screen_to_uk_str(dsp.active_screen));
+        cJSON_AddStringToObject(dsp_obj, "test_pattern", display_test_to_str(dsp.test_pattern));
+        cJSON_AddNumberToObject(dsp_obj, "refresh_count", (double)dsp.refresh_count);
+        cJSON_AddNumberToObject(dsp_obj, "err_count", (double)dsp.err_count);
+        cJSON_AddNumberToObject(dsp_obj, "last_refresh_uptime_sec", (double)dsp.last_refresh_uptime_sec);
+        cJSON_AddStringToObject(dsp_obj, "last_refresh_local_iso", last_ref_iso);
+
+        cJSON *tch_obj = cJSON_AddObjectToObject(dsp_obj, "touch");
+        if (tch_obj != NULL) {
+            char last_tch_iso[24] = "";
+            if (dsp.last_touch_utc_epoch > 0) {
+                weather_time_format_local_iso(dsp.last_touch_utc_epoch, eff_off,
+                                              true, 'T', last_tch_iso, sizeof(last_tch_iso));
+            }
+            char chip_hex[8] = "";
+            snprintf(chip_hex, sizeof(chip_hex), "0x%02X", (unsigned)dsp.touch_chip_id);
+
+            cJSON_AddStringToObject(tch_obj, "model", "FT3269");
+            cJSON_AddStringToObject(tch_obj, "state", ft3269_state_to_str(dsp.touch_state));
+            cJSON_AddStringToObject(tch_obj, "state_label", ft3269_state_to_uk_str(dsp.touch_state));
+            cJSON_AddStringToObject(tch_obj, "chip_id", chip_hex);
+            cJSON_AddNumberToObject(tch_obj, "touch_count", (double)dsp.touch_count);
+            cJSON_AddNumberToObject(tch_obj, "err_count", (double)dsp.touch_err_count);
+            cJSON_AddNumberToObject(tch_obj, "last_x", dsp.last_touch_x);
+            cJSON_AddNumberToObject(tch_obj, "last_y", dsp.last_touch_y);
+            cJSON_AddNumberToObject(tch_obj, "last_touch_uptime_sec", (double)dsp.last_touch_uptime_sec);
+            cJSON_AddStringToObject(tch_obj, "last_touch_local_iso", last_tch_iso);
+        }
     }
 
     location_config_t loc = {0};
@@ -840,6 +968,54 @@ static esp_err_t handle_post_debug_weather_sync(httpd_req_t *req)
     return res;
 }
 
+static esp_err_t handle_post_display_action(httpd_req_t *req)
+{
+    char body[HTTP_MAX_POST_BODY_LEN];
+    if (read_request_body(req, body, sizeof(body)) != ESP_OK) {
+        cJSON *err_obj = cJSON_CreateObject();
+        if (err_obj == NULL) {
+            return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+        }
+        cJSON_AddStringToObject(err_obj, "error", "INVALID_PAYLOAD");
+        cJSON_AddStringToObject(err_obj, "message", "Некоректний розмір або формат запиту.");
+        esp_err_t res = send_json_response(req, "400 Bad Request", err_obj);
+        cJSON_Delete(err_obj);
+        return res;
+    }
+
+    display_cmd_t cmd;
+    if (web_server_parse_display_action_json(body, &cmd) != ESP_OK) {
+        cJSON *err_obj = cJSON_CreateObject();
+        if (err_obj == NULL) {
+            return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+        }
+        cJSON_AddStringToObject(err_obj, "error", "INVALID_INPUT");
+        cJSON_AddStringToObject(err_obj, "message", "Некоректна дія або параметр дисплея.");
+        esp_err_t res = send_json_response(req, "400 Bad Request", err_obj);
+        cJSON_Delete(err_obj);
+        return res;
+    }
+
+    esp_err_t post_err = display_rlcd_post_cmd(&cmd);
+    cJSON *resp = cJSON_CreateObject();
+    if (resp == NULL) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+
+    if (post_err != ESP_OK) {
+        cJSON_AddStringToObject(resp, "error", "QUEUE_FULL");
+        cJSON_AddStringToObject(resp, "message", "Черга команд дисплея переповнена, повторіть спробу.");
+        esp_err_t res = send_json_response(req, "503 Service Unavailable", resp);
+        cJSON_Delete(resp);
+        return res;
+    }
+
+    cJSON_AddStringToObject(resp, "status", "accepted");
+    cJSON_AddStringToObject(resp, "message", "Команду дисплея прийнято.");
+    esp_err_t res = send_json_response(req, "200 OK", resp);
+    cJSON_Delete(resp);
+    return res;
+}
 static esp_err_t handle_captive_portal_redirect(httpd_req_t *req)
 {
     httpd_resp_set_status(req, "302 Found");
@@ -872,7 +1048,7 @@ esp_err_t web_server_start(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 20;
+    config.max_uri_handlers = 24;
     config.lru_purge_enable = true;
     config.stack_size = 8192;
 
@@ -893,6 +1069,7 @@ esp_err_t web_server_start(void)
         { .uri = "/api/location/search",    .method = HTTP_GET,  .handler = handle_get_location_search,     .user_ctx = NULL },
         { .uri = "/api/debug/weather",      .method = HTTP_GET,  .handler = handle_get_debug_weather,       .user_ctx = NULL },
         { .uri = "/api/debug/weather/sync", .method = HTTP_POST, .handler = handle_post_debug_weather_sync, .user_ctx = NULL },
+        { .uri = "/api/display/action",     .method = HTTP_POST, .handler = handle_post_display_action,     .user_ctx = NULL },
         { .uri = "/api/wifi/scan",       .method = HTTP_GET,  .handler = handle_get_wifi_scan,          .user_ctx = NULL },
         { .uri = "/api/wifi/connect",    .method = HTTP_POST, .handler = handle_post_wifi_connect,      .user_ctx = NULL },
         { .uri = "/api/wifi/ap-password",.method = HTTP_POST, .handler = handle_post_ap_password,       .user_ctx = NULL },
